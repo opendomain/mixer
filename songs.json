@@ -83,6 +83,42 @@
           "url": "audio/free-music-and-free-beer/vocals.mp3"
         }
       ]
+    },
+    {
+      "id": "a-spatial-voyage-from-a-to-b",
+      "title": "A Spatial Voyage From A To B",
+      "credit": {
+        "artist": "Kamihamiha, remixing Hans Atom",
+        "url": "https://ccmixter.org/files/Kamihamiha/39405",
+        "license": "CC BY 3.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by/3.0/"
+      },
+      "tracks": [
+        {
+          "name": "Drums",
+          "url": "audio/a-spatial-voyage-from-a-to-b/drums.mp3"
+        },
+        {
+          "name": "Bass Guitar",
+          "url": "audio/a-spatial-voyage-from-a-to-b/bass-guitar.mp3"
+        },
+        {
+          "name": "Guitars",
+          "url": "audio/a-spatial-voyage-from-a-to-b/guitars.mp3"
+        },
+        {
+          "name": "Synths",
+          "url": "audio/a-spatial-voyage-from-a-to-b/synths.mp3"
+        },
+        {
+          "name": "FX",
+          "url": "audio/a-spatial-voyage-from-a-to-b/fx.mp3"
+        },
+        {
+          "name": "Vocals",
+          "url": "audio/a-spatial-voyage-from-a-to-b/vocals.mp3"
+        }
+      ]
     }
   ]
 }

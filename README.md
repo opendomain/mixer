@@ -35,6 +35,11 @@ For Creative Commons songs, add a `credit` object; the player shows it under the
 © 2012, licensed under [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/).
 The stems in `audio/free-music-and-free-beer/` are the original files, renamed only.
 
+"[A Spatial Voyage From A To B](https://ccmixter.org/files/Kamihamiha/39405)" by Kamihamiha, © 2012,
+a remix of "[Spatial voyage from A to B](https://ccmixter.org/files/hansatom/35912)" by Hans Atom, © 2012.
+Both are licensed under [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/).
+The stems in `audio/a-spatial-voyage-from-a-to-b/` are the original files, renamed only.
+
 ## Layout
 
 | File | Purpose |
