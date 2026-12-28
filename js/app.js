@@ -69,13 +69,22 @@ async function selectSong(next) {
   renderSongs();
 
   try {
-    let done = 0;
     say(`Loading 0 of ${next.tracks.length}…`);
-    const buffers = await Promise.all(next.tracks.map(async track => {
-      const buffer = await engine.decode(await trackData(track));
-      if (id === loadId) say(`Loading ${++done} of ${next.tracks.length}…`);
-      return buffer;
-    }));
+    // Download everything in parallel but decode two at a time: decoding needs large
+    // temporary buffers, and doing every track at once can exhaust memory.
+    const downloads = next.tracks.map(trackData);
+    downloads.forEach(d => d.catch(() => {})); // failures are reported by the await below
+    const buffers = [];
+    let started = 0;
+    let done = 0;
+    const decodeNext = async () => {
+      while (started < downloads.length && id === loadId) {
+        const i = started++;
+        buffers[i] = await engine.decode(await downloads[i]);
+        if (id === loadId) say(`Loading ${++done} of ${downloads.length}…`);
+      }
+    };
+    await Promise.all([decodeNext(), decodeNext()]);
     const saved = await mixes.get(next.id);
     if (id !== loadId) return;
 
@@ -89,7 +98,10 @@ async function selectSong(next) {
     say();
   } catch (error) {
     console.error(error);
-    if (id === loadId) say(`Could not load "${next.title}": ${error.message}`);
+    if (id === loadId) {
+      loadId++; // cancel the remaining tracks, whose progress would hide this message
+      say(`Could not load "${next.title}": ${error.message}`);
+    }
   }
   if (id === loadId) updateControls();
   renderSongs();
