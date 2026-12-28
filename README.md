@@ -1,0 +1,44 @@
+# Web Audio Mixer
+
+A multitrack mixer in plain JavaScript (ES modules, no build step, no dependencies).
+Inspired by https://github.com/jamesfiltness/web-audio-mixer (MIT). The code here is newly written.
+
+## Run
+
+Serve the folder over http(s); `file://` will not work.
+
+    python3 -m http.server 3000      # or: npx serve
+
+Open http://localhost:3000.
+
+## Hosting on GitHub Pages
+
+Live at https://opendomain.github.io/mixer/ (no custom domain needed).
+
+Pages serves the root of the `main` branch, so every push to `main` redeploys the site.
+To set it up on a fork: **Settings → Pages → Deploy from a branch → `main` / `(root)`**.
+
+The site runs from a subpath (`/mixer/`), so keep URLs relative: `js/app.js`, not `/js/app.js`.
+`.nojekyll` makes Pages publish the files as they are.
+
+## Add songs
+
+In the browser: **Add song…** and select all the track files. They are stored in IndexedDB on that device.
+
+On the server: put files under `audio/<song>/` and add an entry to `songs.json`.
+Tracks are cached by URL, so give a changed file a new URL (for example `bass.mp3?v=2`).
+
+## Layout
+
+| File | Purpose |
+|---|---|
+| js/engine.js | Web Audio graph and transport |
+| js/meter-worklet.js | AudioWorklet peak meter |
+| js/store.js | Cache Storage and IndexedDB |
+| js/knob.js | `<rotary-knob>` custom element |
+| js/app.js | UI |
+| sw.js | Offline support for the app files |
+| tools/make_demo_audio.py | Regenerates the demo tracks |
+
+Only publish audio you have the rights to. Every track is fully decoded into memory
+(about 23 MB per stereo minute at 48 kHz), so very long multitracks may not fit on phones.

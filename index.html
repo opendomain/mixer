@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Web Audio Mixer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <aside>
+    <h1>Web Audio Mixer</h1>
+    <ul id="songs"></ul>
+    <label class="button">Add song…<input id="files" type="file" accept="audio/*" multiple></label>
+    <p class="hint">Select all of a song's track files at once.</p>
+    <button id="clear-cache">Clear downloaded tracks</button>
+    <p id="cache-info" class="hint"></p>
+  </aside>
+
+  <main>
+    <header>
+      <button id="play">Play</button>
+      <button id="stop">Stop</button>
+      <output id="time">00:00.0 / 00:00.0</output>
+      <input id="seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="Position">
+      <button id="reset">Reset mix</button>
+      <button id="remove" hidden>Remove song</button>
+    </header>
+    <p id="status" role="status"></p>
+
+    <div id="desk">
+      <div id="channels"></div>
+      <section class="channel master">
+        <h3>Master</h3>
+        <div class="level">
+          <input id="master-fader" type="range" min="-60" max="6" step="0.5" value="0" aria-label="Master level">
+          <meter id="master-meter" min="-60" max="0" low="-18" high="-6" optimum="-30" value="-60"></meter>
+        </div>
+        <output id="master-db">0.0 dB</output>
+      </section>
+    </div>
+    <p class="hint">Drag knobs up or down (Shift for fine control). Double-click resets. Space plays or pauses.</p>
+  </main>
+
+  <template id="channel-template">
+    <section class="channel">
+      <h3></h3>
+      <rotary-knob data-key="high" label="HIGH" min="-20" max="20" unit="dB"></rotary-knob>
+      <rotary-knob data-key="mid" label="MID" min="-20" max="20" unit="dB" class="blue"></rotary-knob>
+      <rotary-knob data-key="midFreq" label="FREQ" min="100" max="10000" default="1000" log unit="Hz" class="blue"></rotary-knob>
+      <rotary-knob data-key="low" label="LOW" min="-20" max="20" unit="dB"></rotary-knob>
+      <rotary-knob data-key="pan" label="PAN" min="-1" max="1" class="red"></rotary-knob>
+      <div class="switches">
+        <button data-key="hpf" title="80 Hz high-pass filter">HPF</button>
+        <button data-key="solo">SOLO</button>
+        <button data-key="mute">MUTE</button>
+      </div>
+      <div class="level">
+        <input type="range" min="-60" max="6" step="0.5" value="0">
+        <meter min="-60" max="0" low="-18" high="-6" optimum="-30" value="-60"></meter>
+      </div>
+      <output></output>
+    </section>
+  </template>
+</body>
+</html>

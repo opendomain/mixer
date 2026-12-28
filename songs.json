@@ -1,0 +1,48 @@
+{
+  "songs": [
+    {
+      "id": "night-drive",
+      "title": "Night Drive",
+      "tracks": [
+        {
+          "name": "Drums",
+          "url": "audio/night-drive/drums.mp3"
+        },
+        {
+          "name": "Bass",
+          "url": "audio/night-drive/bass.mp3"
+        },
+        {
+          "name": "Keys",
+          "url": "audio/night-drive/keys.mp3"
+        },
+        {
+          "name": "Lead",
+          "url": "audio/night-drive/lead.mp3"
+        }
+      ]
+    },
+    {
+      "id": "sunday-morning",
+      "title": "Sunday Morning",
+      "tracks": [
+        {
+          "name": "Drums",
+          "url": "audio/sunday-morning/drums.mp3"
+        },
+        {
+          "name": "Bass",
+          "url": "audio/sunday-morning/bass.mp3"
+        },
+        {
+          "name": "Keys",
+          "url": "audio/sunday-morning/keys.mp3"
+        },
+        {
+          "name": "Lead",
+          "url": "audio/sunday-morning/lead.mp3"
+        }
+      ]
+    }
+  ]
+}

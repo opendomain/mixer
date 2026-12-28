@@ -1,0 +1,255 @@
+import './knob.js';
+import { Engine, FLOOR_DB, defaultStrip } from './engine.js';
+import { localSongs, mixes, trackData, cachedCount, clearTrackCache } from './store.js';
+
+const $ = selector => document.querySelector(selector);
+const ui = {
+  songs: $('#songs'), channels: $('#channels'), status: $('#status'), cacheInfo: $('#cache-info'),
+  play: $('#play'), stop: $('#stop'), seek: $('#seek'), time: $('#time'),
+  master: $('#master-fader'), masterMeter: $('#master-meter'),
+  files: $('#files'), remove: $('#remove'), reset: $('#reset'), clear: $('#clear-cache'),
+};
+
+let engine;
+let library = [];
+let song = null;
+let mix = null;   // { master, strips[] }
+let meters = [];
+let loadId = 0;   // lets a newer song selection cancel an older one
+let saveTimer;
+let seeking = false;
+
+const say = (text = '') => { ui.status.textContent = text; };
+
+async function refreshLibrary() {
+  let server = [];
+  try {
+    const res = await fetch('songs.json');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    server = (await res.json()).songs;
+  } catch (error) {
+    console.warn('Could not read songs.json', error);
+  }
+  library = [...server, ...await localSongs.all()];
+  await renderSongs();
+}
+
+async function renderSongs() {
+  const items = await Promise.all(library.map(async s => {
+    const button = document.createElement('button');
+    const title = Object.assign(document.createElement('strong'), { textContent: s.title });
+    const cached = await cachedCount(s);
+    const info = Object.assign(document.createElement('small'), {
+      textContent: s.local
+        ? `${s.tracks.length} tracks · on this device`
+        : `${s.tracks.length} tracks · ${cached}/${s.tracks.length} cached`,
+    });
+    button.append(title, info);
+    button.setAttribute('aria-current', String(s.id === song?.id));
+    button.addEventListener('click', () => selectSong(s));
+    const li = document.createElement('li');
+    li.append(button);
+    return li;
+  }));
+  ui.songs.replaceChildren(...items);
+
+  const { usage } = await navigator.storage?.estimate?.() ?? {};
+  ui.cacheInfo.textContent = usage ? `${(usage / 1048576).toFixed(1)} MB stored` : '';
+}
+
+async function selectSong(next) {
+  const id = ++loadId;
+  flushSave();
+  engine.unload();
+  song = next;
+  mix = null;
+  meters = [];
+  ui.channels.replaceChildren();
+  updateControls();
+  renderSongs();
+
+  try {
+    let done = 0;
+    say(`Loading 0 of ${next.tracks.length}…`);
+    const buffers = await Promise.all(next.tracks.map(async track => {
+      const buffer = await engine.decode(await trackData(track));
+      if (id === loadId) say(`Loading ${++done} of ${next.tracks.length}…`);
+      return buffer;
+    }));
+    const saved = await mixes.get(next.id);
+    if (id !== loadId) return;
+
+    mix = {
+      master: saved?.master ?? 0,
+      strips: next.tracks.map(t => ({ ...defaultStrip(), ...saved?.strips?.[t.name] })),
+    };
+    engine.load(buffers);
+    renderMixer();
+    applyMix();
+    say();
+  } catch (error) {
+    console.error(error);
+    if (id === loadId) say(`Could not load "${next.title}": ${error.message}`);
+  }
+  if (id === loadId) updateControls();
+  renderSongs();
+}
+
+function renderMixer() {
+  const template = $('#channel-template');
+  meters = [];
+  ui.channels.replaceChildren(...song.tracks.map((track, i) => {
+    const strip = mix.strips[i];
+    const el = template.content.firstElementChild.cloneNode(true);
+    el.querySelector('h3').textContent = track.name;
+    el.querySelector('h3').title = track.name;
+
+    for (const knob of el.querySelectorAll('rotary-knob')) {
+      const key = knob.dataset.key;
+      knob.setAttribute('value', strip[key]);
+      knob.setAttribute('aria', `${track.name} ${key}`);
+      knob.addEventListener('input', () => { strip[key] = knob.value; changed(); });
+    }
+    for (const button of el.querySelectorAll('button[data-key]')) {
+      const key = button.dataset.key;
+      button.setAttribute('aria-pressed', String(strip[key]));
+      button.addEventListener('click', () => {
+        strip[key] = !strip[key];
+        button.setAttribute('aria-pressed', String(strip[key]));
+        changed();
+      });
+    }
+    const fader = el.querySelector('input[type=range]');
+    fader.setAttribute('aria-label', `${track.name} level`);
+    bindFader(fader, el.querySelector('output'), strip.fader, v => { strip.fader = v; changed(); });
+    meters.push(el.querySelector('meter'));
+    return el;
+  }));
+  bindFader(ui.master, $('#master-db'), mix.master, v => { mix.master = v; changed(); });
+}
+
+function bindFader(input, output, value, onChange) {
+  const show = v => { output.textContent = v <= FLOOR_DB ? '-∞ dB' : `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`; };
+  input.value = value;
+  show(value);
+  input.oninput = () => { show(input.valueAsNumber); onChange(input.valueAsNumber); };
+  input.ondblclick = () => { input.value = 0; input.oninput(); };
+}
+
+const applyMix = () => engine.setMix(mix.strips, mix.master);
+
+function changed() {
+  applyMix();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushSave, 300);
+}
+
+function flushSave() {
+  clearTimeout(saveTimer);
+  if (!song || !mix) return;
+  const strips = Object.fromEntries(song.tracks.map((t, i) => [t.name, { ...mix.strips[i] }]));
+  mixes.put(song.id, { master: mix.master, strips }).catch(console.warn);
+}
+
+async function importSong(files) {
+  if (!files.length) return;
+  const title = prompt('Song title', 'My song')?.trim();
+  if (!title) return;
+  const names = new Map();
+  const tracks = [...files].map(file => {
+    let name = file.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
+    const n = (names.get(name) ?? 0) + 1;
+    names.set(name, n);
+    if (n > 1) name += ` (${n})`; // names key the saved mix, so keep them unique
+    return { name, blob: file };
+  });
+  const added = { id: crypto.randomUUID(), title, tracks, local: true };
+  try {
+    await localSongs.put(added);
+  } catch (error) {
+    say(`Could not store the song: ${error?.message ?? 'storage is full'}`);
+    return;
+  }
+  navigator.storage?.persist?.(); // ask the browser not to evict imports
+  await refreshLibrary();
+  await selectSong(library.find(s => s.id === added.id));
+}
+
+function updateControls() {
+  const ready = Boolean(mix);
+  for (const el of [ui.play, ui.stop, ui.seek, ui.reset, ui.master]) el.disabled = !ready;
+  ui.remove.hidden = !song?.local;
+}
+
+const clock = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+const meterLevel = peak => Math.max(FLOOR_DB, 20 * Math.log10(peak || 1e-6));
+
+function frame() {
+  if (engine.playing && engine.position >= engine.duration) engine.stop();
+  const position = engine.position;
+  if (!seeking) ui.seek.value = engine.duration ? position / engine.duration : 0;
+  ui.time.textContent = `${clock(position)} / ${clock(engine.duration)}`;
+  ui.play.textContent = engine.playing ? 'Pause' : 'Play';
+  engine.channels.forEach((c, i) => { if (meters[i]) meters[i].value = meterLevel(c.peak); });
+  ui.masterMeter.value = meterLevel(engine.masterPeak);
+  requestAnimationFrame(frame);
+}
+
+const togglePlay = () => (engine.playing ? engine.pause() : engine.play());
+
+async function main() {
+  engine = await Engine.create();
+
+  ui.play.addEventListener('click', togglePlay);
+  ui.stop.addEventListener('click', () => engine.stop());
+  ui.seek.addEventListener('input', () => { seeking = true; });
+  ui.seek.addEventListener('change', async () => {
+    await engine.seek(ui.seek.valueAsNumber * engine.duration);
+    seeking = false;
+  });
+  ui.files.addEventListener('change', async () => {
+    await importSong(ui.files.files);
+    ui.files.value = '';
+  });
+  ui.reset.addEventListener('click', async () => {
+    clearTimeout(saveTimer);
+    await mixes.remove(song.id);
+    mix = { master: 0, strips: song.tracks.map(defaultStrip) };
+    renderMixer();
+    applyMix();
+  });
+  ui.remove.addEventListener('click', async () => {
+    if (!confirm(`Remove "${song.title}" from this device?`)) return;
+    const { id } = song;
+    clearTimeout(saveTimer);
+    loadId++;
+    engine.unload();
+    song = mix = null;
+    ui.channels.replaceChildren();
+    await Promise.all([localSongs.remove(id), mixes.remove(id)]);
+    updateControls();
+    await refreshLibrary();
+  });
+  ui.clear.addEventListener('click', async () => {
+    await clearTrackCache();
+    await renderSongs();
+  });
+  addEventListener('keydown', e => {
+    if (e.code !== 'Space' || !mix || e.target.closest('button, input, label, .dial')) return;
+    e.preventDefault();
+    togglePlay();
+  });
+  addEventListener('pagehide', flushSave);
+
+  updateControls();
+  requestAnimationFrame(frame);
+  await refreshLibrary();
+  if (library[0]) await selectSong(library[0]);
+  else say('No songs yet. Use "Add song" to import audio files.');
+}
+
+navigator.serviceWorker?.register('sw.js').catch(console.warn);
+main().catch(error => {
+  console.error(error);
+  say(`This browser could not start the mixer: ${error.message}`);
+});
