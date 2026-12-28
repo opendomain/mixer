@@ -4,7 +4,7 @@ import { localSongs, mixes, trackData, cachedCount, clearTrackCache } from './st
 
 const $ = selector => document.querySelector(selector);
 const ui = {
-  songs: $('#songs'), channels: $('#channels'), status: $('#status'), cacheInfo: $('#cache-info'),
+  songs: $('#songs'), channels: $('#channels'), status: $('#status'), credit: $('#credit'), cacheInfo: $('#cache-info'),
   play: $('#play'), stop: $('#stop'), seek: $('#seek'), time: $('#time'),
   master: $('#master-fader'), masterMeter: $('#master-meter'),
   files: $('#files'), remove: $('#remove'), reset: $('#reset'), clear: $('#clear-cache'),
@@ -179,6 +179,19 @@ function updateControls() {
   const ready = Boolean(mix);
   for (const el of [ui.play, ui.stop, ui.seek, ui.reset, ui.master]) el.disabled = !ready;
   ui.remove.hidden = !song?.local;
+  renderCredit(song?.credit);
+}
+
+/** Creative Commons licenses require visible credit, so show it with the song. */
+function renderCredit(credit) {
+  ui.credit.hidden = !credit;
+  if (!credit) return;
+  const link = (textContent, href) =>
+    Object.assign(document.createElement('a'), { textContent, href, target: '_blank', rel: 'noopener' });
+  ui.credit.replaceChildren(
+    link(`“${song.title}”`, credit.url), ` by ${credit.artist}, licensed under `,
+    link(credit.license, credit.licenseUrl),
+  );
 }
 
 const clock = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`;

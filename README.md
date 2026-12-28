@@ -27,6 +27,13 @@ In the browser: **Add song…** and select all the track files. They are stored 
 
 On the server: put files under `audio/<song>/` and add an entry to `songs.json`.
 Tracks are cached by URL, so give a changed file a new URL (for example `bass.mp3?v=2`).
+For Creative Commons songs, add a `credit` object; the player shows it under the controls.
+
+## Credits
+
+"[Free Music and Free Beer](https://ccmixter.org/files/admiralbob77/38104)" by Admiral Bob feat. SackJo22,
+© 2012, licensed under [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/).
+The stems in `audio/free-music-and-free-beer/` are the original files, renamed only.
 
 ## Layout
 

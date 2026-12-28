@@ -43,6 +43,46 @@
           "url": "audio/sunday-morning/lead.mp3"
         }
       ]
+    },
+    {
+      "id": "free-music-and-free-beer",
+      "title": "Free Music and Free Beer",
+      "credit": {
+        "artist": "Admiral Bob feat. SackJo22",
+        "url": "https://ccmixter.org/files/admiralbob77/38104",
+        "license": "CC BY 3.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by/3.0/"
+      },
+      "tracks": [
+        {
+          "name": "Drums",
+          "url": "audio/free-music-and-free-beer/drums.mp3"
+        },
+        {
+          "name": "Bass",
+          "url": "audio/free-music-and-free-beer/bass.mp3"
+        },
+        {
+          "name": "Rhythm Guitar",
+          "url": "audio/free-music-and-free-beer/rhythm-guitar.mp3"
+        },
+        {
+          "name": "Lead Guitar",
+          "url": "audio/free-music-and-free-beer/lead-guitar.mp3"
+        },
+        {
+          "name": "Piano",
+          "url": "audio/free-music-and-free-beer/piano.mp3"
+        },
+        {
+          "name": "Organ",
+          "url": "audio/free-music-and-free-beer/organ.mp3"
+        },
+        {
+          "name": "Vocals",
+          "url": "audio/free-music-and-free-beer/vocals.mp3"
+        }
+      ]
     }
   ]
 }
