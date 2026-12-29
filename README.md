@@ -34,10 +34,17 @@ For Creative Commons songs, add a `credit` object; the player shows it under the
 Drag across the waveform to choose a section and repeat it; **Loop** turns the repeat on or off.
 The waveform shows the stems you can hear, so soloing a stem shows where it plays.
 
+## Undo and compare
+
+**Undo** and **Redo** (Ctrl+Z, Ctrl+Y) cover every mix change, including **Reset mix**, until the song is closed.
+**A** and **B** are two versions of the mix: B starts as a copy of A, and you can switch between them while playing.
+Both are saved. Each has its own undo steps.
+
 ## Share a mix
 
 **Share mix** copies a link that opens the song with your mix. The settings are in the link itself,
-so there is no server and nothing is uploaded. It works for songs in `songs.json`, not for songs added in the browser.
+so there is no server and nothing is uploaded. If the person opening it already has a mix of the song, the shared
+one opens as their other version. It works for songs in `songs.json`, not for songs added in the browser.
 Links refer to songs by `id` and to tracks by `name`, so changing those breaks links that people already have.
 
 ## Export
@@ -63,6 +70,7 @@ The stems in `audio/a-spatial-voyage-from-a-to-b/` are the original files, renam
 | js/engine.js | Web Audio graph and transport |
 | js/meter-worklet.js | AudioWorklet peak meter |
 | js/waveform.js | `<wave-form>` custom element: seek bar and loop selection |
+| js/history.js | Undo steps of a mix version |
 | js/share.js | Mixes in links |
 | js/wav.js | WAV file encoder |
 | js/store.js | Cache Storage and IndexedDB |

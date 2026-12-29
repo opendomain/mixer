@@ -1,5 +1,6 @@
 import './knob.js';
 import { powerOf } from './waveform.js';
+import { MixHistory } from './history.js';
 import { fromHash, hasMix, toHash } from './share.js';
 import { Engine, FLOOR_DB, cleanStrip, defaultStrip, stripGain } from './engine.js';
 import { encodeWav } from './wav.js';
@@ -10,13 +11,16 @@ const ui = {
   songs: $('#songs'), channels: $('#channels'), status: $('#status'), credit: $('#credit'), cacheInfo: $('#cache-info'),
   play: $('#play'), stop: $('#stop'), loop: $('#loop'), wave: $('wave-form'), time: $('#time'),
   master: $('#master-fader'), masterMeter: $('#master-meter'),
+  undo: $('#undo'), redo: $('#redo'), versions: document.querySelectorAll('[data-version]'),
   files: $('#files'), remove: $('#remove'), reset: $('#reset'), export: $('#export'), share: $('#share'), clear: $('#clear-cache'),
 };
 
 let engine;
 let library = [];
 let song = null;
-let mix = null;   // { master, strips[] }
+let mix = null;   // { master, strips[] } of the version on screen
+let versions = {}; // MixHistory of A and, once used, B
+let version = 'A';
 let meters = [];
 let loadId = 0;   // lets a newer song selection cancel an older one
 let saveTimer;
@@ -25,6 +29,9 @@ let powers = [];     // per stem, for the waveform
 let section = null;  // chosen part of the song, { start, end } in seconds
 let looping = false;
 let exporting = false;
+
+const current = () => versions[version];
+const otherThan = v => (v === 'A' ? 'B' : 'A');
 
 const say = (text = '') => { ui.status.textContent = text; };
 
@@ -65,13 +72,14 @@ async function renderSongs() {
 }
 
 /** Opens a song with the mix from a link, or else with the mix saved on this device. */
-async function selectSong(next, { shared, note } = {}) {
+async function selectSong(next, { shared, note = '' } = {}) {
   const id = ++loadId;
   flushSave();
   if (!shared) clearLink();
   engine.unload();
   song = next;
   mix = null;
+  versions = {};
   meters = [];
   ui.channels.replaceChildren();
   setLoop(null, false);
@@ -95,17 +103,24 @@ async function selectSong(next, { shared, note } = {}) {
       }
     };
     await Promise.all([decodeNext(), decodeNext()]);
-    const saved = shared ?? await mixes.get(next.id);
+    const saved = await mixes.get(next.id);
     if (id !== loadId) return;
 
-    mix = {
-      master: saved?.master ?? 0,
-      strips: next.tracks.map(t => cleanStrip(saved?.strips?.[t.name])),
-    };
+    version = saved?.version === 'B' ? 'B' : 'A';
+    versions = { [version]: new MixHistory(unpack(saved)) };
+    if (saved?.other) versions[otherThan(version)] = new MixHistory(unpack(saved.other));
+    if (shared) {
+      note = 'You opened a shared mix.';
+      if (saved) { // show it next to the visitor's own mix, to compare
+        note = `You opened a shared mix as version ${otherThan(version)}. Your own mix is version ${version}.`;
+        version = otherThan(version);
+        if (saved.other) note += ` Your own version ${version} is kept until you change something.`;
+      }
+      versions[version] = new MixHistory(unpack(shared));
+    }
     engine.load(buffers);
     powers = buffers.map(b => powerOf(b, engine.duration));
-    renderMixer();
-    applyMix();
+    showMix();
     say(note);
   } catch (error) {
     console.error(error);
@@ -116,6 +131,45 @@ async function selectSong(next, { shared, note } = {}) {
   }
   if (id === loadId) updateControls();
   renderSongs();
+}
+
+// Stored and shared mixes name their tracks, so they survive changes to the track order.
+const pack = ({ master, strips }) =>
+  ({ master, strips: Object.fromEntries(song.tracks.map((t, i) => [t.name, { ...strips[i] }])) });
+const unpack = saved =>
+  ({ master: saved?.master ?? 0, strips: song.tracks.map(t => cleanStrip(saved?.strips?.[t.name])) });
+
+/** Puts the current version on screen and in the engine. */
+function showMix() {
+  const controls = () => [...ui.channels.querySelectorAll('button, input, .dial')];
+  const focused = controls().indexOf(document.activeElement);
+  mix = current().mix;
+  renderMixer();
+  applyMix();
+  updateVersions();
+  controls()[focused]?.focus({ preventScroll: true });
+}
+
+function setVersion(next) {
+  versions[next] ??= new MixHistory(structuredClone(mix));
+  version = next;
+  showMix();
+  if (!hasMix(location.hash)) save(); // looking at a shared mix must not store it
+}
+
+function undoOrRedo(action) {
+  if (!current()?.[action]()) return;
+  showMix();
+  save();
+}
+
+function updateVersions() {
+  ui.undo.disabled = !current()?.canUndo;
+  ui.redo.disabled = !current()?.canRedo;
+  for (const button of ui.versions) {
+    button.disabled = !mix;
+    button.setAttribute('aria-pressed', String(Boolean(mix) && button.dataset.version === version));
+  }
 }
 
 function renderMixer() {
@@ -131,7 +185,7 @@ function renderMixer() {
       const key = knob.dataset.key;
       knob.setAttribute('value', strip[key]);
       knob.setAttribute('aria', `${track.name} ${key}`);
-      knob.addEventListener('input', () => { strip[key] = knob.value; changed(); });
+      knob.addEventListener('input', () => { strip[key] = knob.value; changed(`${i} ${key}`); });
     }
     for (const button of el.querySelectorAll('button[data-key]')) {
       const key = button.dataset.key;
@@ -144,11 +198,11 @@ function renderMixer() {
     }
     const fader = el.querySelector('input[type=range]');
     fader.setAttribute('aria-label', `${track.name} level`);
-    bindFader(fader, el.querySelector('output'), strip.fader, v => { strip.fader = v; changed(); });
+    bindFader(fader, el.querySelector('output'), strip.fader, v => { strip.fader = v; changed(`${i} fader`); });
     meters.push(el.querySelector('meter'));
     return el;
   }));
-  bindFader(ui.master, $('#master-db'), mix.master, v => { mix.master = v; changed(); });
+  bindFader(ui.master, $('#master-db'), mix.master, v => { mix.master = v; changed('master'); });
 }
 
 function bindFader(input, output, value, onChange) {
@@ -183,12 +237,15 @@ function setLoopPoint(edge) {
   if (next) setLoop(next, true);
 }
 
-function changed() {
+function changed(control) {
+  current().record(control);
   applyMix();
-  if (hasMix(location.hash)) { // the page no longer shows the mix in the link
-    clearLink();
-    say();
-  }
+  updateVersions();
+  clearLink();
+  save();
+}
+
+function save() {
   unsaved = true;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 300);
@@ -198,8 +255,8 @@ function flushSave() {
   clearTimeout(saveTimer);
   if (!song || !mix || !unsaved) return;
   unsaved = false;
-  const strips = Object.fromEntries(song.tracks.map((t, i) => [t.name, { ...mix.strips[i] }]));
-  mixes.put(song.id, { master: mix.master, strips }).catch(console.warn);
+  const other = versions[otherThan(version)];
+  mixes.put(song.id, { ...pack(mix), version, other: other && pack(other.mix) }).catch(console.warn);
 }
 
 async function importSong(files) {
@@ -267,14 +324,15 @@ async function openLink() {
   const shared = fromHash(location.hash);
   const target = shared && library.find(s => s.id === shared.id && !s.local);
   if (!target) return 'Could not open the shared mix: the link is damaged, or its song is no longer here.';
-  await selectSong(target, {
-    shared, note: 'You opened a shared mix. Your own saved mix of this song stays until you change something.',
-  });
+  await selectSong(target, { shared });
   return '';
 }
 
+/** Call when the page no longer shows the mix in the link. */
 function clearLink() {
-  if (hasMix(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (!hasMix(location.hash)) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  say();
 }
 
 function updateControls() {
@@ -285,6 +343,7 @@ function updateControls() {
     ? 'Songs added on this device cannot be shared by link' : 'Copy a link to this song with your mix';
   for (const el of [ui.play, ui.stop, ui.loop, ui.reset, ui.master]) el.disabled = !ready;
   ui.remove.hidden = !song?.local;
+  updateVersions();
   renderCredit(song?.credit);
 }
 
@@ -331,15 +390,15 @@ async function main() {
   });
   ui.export.addEventListener('click', exportMix);
   ui.share.addEventListener('click', shareMix);
-  ui.reset.addEventListener('click', async () => {
-    clearTimeout(saveTimer);
-    unsaved = false;
+  ui.reset.addEventListener('click', () => {
+    current().replace({ master: 0, strips: song.tracks.map(defaultStrip) });
+    showMix();
     clearLink();
-    await mixes.remove(song.id);
-    mix = { master: 0, strips: song.tracks.map(defaultStrip) };
-    renderMixer();
-    applyMix();
+    save();
   });
+  ui.undo.addEventListener('click', () => undoOrRedo('undo'));
+  ui.redo.addEventListener('click', () => undoOrRedo('redo'));
+  for (const button of ui.versions) button.addEventListener('click', () => setVersion(button.dataset.version));
   ui.remove.addEventListener('click', async () => {
     if (!confirm(`Remove "${song.title}" from this device?`)) return;
     const { id } = song;
@@ -347,6 +406,7 @@ async function main() {
     loadId++;
     engine.unload();
     song = mix = null;
+    versions = {};
     ui.channels.replaceChildren();
     setLoop(null, false);
     await Promise.all([localSongs.remove(id), mixes.remove(id)]);
@@ -358,7 +418,15 @@ async function main() {
     await renderSongs();
   });
   addEventListener('keydown', e => {
-    if (!mix || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!mix || e.altKey) return;
+    if (e.ctrlKey || e.metaKey) {
+      const key = e.key.toLowerCase();
+      const action = key === 'y' || (key === 'z' && e.shiftKey) ? 'redo' : key === 'z' && 'undo';
+      if (!action) return;
+      e.preventDefault();
+      undoOrRedo(action);
+      return;
+    }
     if (e.code === 'Space') {
       if (e.target.closest('button, input, label, .dial')) return;
       e.preventDefault();
