@@ -38,11 +38,7 @@
       <button id="reset">Reset mix</button>
       <button id="remove" hidden>Remove song</button>
     </header>
-    <div id="sections" role="group" aria-label="Sections">
-      <ul id="section-list"></ul>
-      <button id="name-section" title="Drag across the waveform to choose a part of the song, then name it here">+ Name section</button>
-    </div>
-    <wave-form aria-label="Position"></wave-form>
+    <div id="lanes"></div>
     <div id="tempo">
       <label>Speed <input id="speed" type="range" min="50" max="150" step="5" value="100"> <output id="speed-value">100%</output></label>
       <label>Pitch <input id="pitch" type="range" min="-12" max="12" step="1" value="0"> <output id="pitch-value">0 semitones</output></label>
@@ -62,9 +58,21 @@
       </section>
     </div>
     <p class="hint">Drag knobs up or down (Shift for fine control). Double-click resets. Space plays or pauses.</p>
-    <p class="hint">Click the waveform to jump, or drag across it to loop a section (double-click clears it).
+    <p class="hint">Click a waveform to jump, or drag across it to loop a section (double-click clears it).
+      + Section names the selected part, on the full mix or on one track. Click a name to fold its waveform.
       L turns the loop on or off; [ and ] set its start and end at the playhead.</p>
   </main>
+
+  <template id="lane-template">
+    <section class="lane">
+      <button class="fold"></button>
+      <button class="add-section" title="Drag across a waveform to select a part, then name it here">+ Section</button>
+      <div class="lane-body">
+        <ul></ul>
+        <wave-form></wave-form>
+      </div>
+    </section>
+  </template>
 
   <template id="channel-template">
     <section class="channel">

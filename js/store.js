@@ -49,6 +49,32 @@ export const ownSections = {
   remove: id => mixes.remove(sectionsKey(id)),
 };
 
+/** Names of the waveforms that are folded, per song. In localStorage, to have them before the song is drawn. */
+const closedKey = id => `mixer-closed:${id}`;
+export const closedLanes = {
+  get(id) {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(closedKey(id)) ?? '[]'));
+    } catch {
+      return new Set();
+    }
+  },
+  put(id, names) {
+    try {
+      localStorage.setItem(closedKey(id), JSON.stringify([...names]));
+    } catch (error) {
+      console.warn(error); // only a convenience
+    }
+  },
+  remove(id) {
+    try {
+      localStorage.removeItem(closedKey(id));
+    } catch (error) {
+      console.warn(error);
+    }
+  },
+};
+
 /** Returns the encoded bytes of a track, from the cache when possible. */
 export async function trackData(track) {
   if (track.blob) return track.blob.arrayBuffer();

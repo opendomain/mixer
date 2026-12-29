@@ -1,21 +1,28 @@
 import './knob.js';
-import { powerOf } from './waveform.js';
+import { Lanes, clock } from './lanes.js';
 import { onDrop } from './drop.js';
 import { MixHistory } from './history.js';
 import { fromHash, hasMix, toHash } from './share.js';
 import { Engine, FLOOR_DB, cleanStrip, defaultStrip, stripGain } from './engine.js';
 import { encodeWav } from './wav.js';
-import { localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache } from './store.js';
+import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache } from './store.js';
 
 const $ = selector => document.querySelector(selector);
 const ui = {
   songs: $('#songs'), channels: $('#channels'), status: $('#status'), credit: $('#credit'), cacheInfo: $('#cache-info'),
-  play: $('#play'), stop: $('#stop'), loop: $('#loop'), wave: $('wave-form'), time: $('#time'),
+  play: $('#play'), stop: $('#stop'), loop: $('#loop'), time: $('#time'),
   master: $('#master-fader'), masterMeter: $('#master-meter'),
-  speed: $('#speed'), pitch: $('#pitch'), sections: $('#section-list'), nameSection: $('#name-section'),
+  speed: $('#speed'), pitch: $('#pitch'),
   undo: $('#undo'), redo: $('#redo'), versions: document.querySelectorAll('[data-version]'),
   files: $('#files'), remove: $('#remove'), reset: $('#reset'), export: $('#export'), share: $('#share'), clear: $('#clear-cache'),
 };
+
+const lanes = new Lanes($('#lanes'), $('#lane-template'), {
+  seek: seconds => engine.seek(seconds),
+  select: part => setLoop(part, Boolean(part)),
+  open: ({ start, end }) => { setLoop({ start, end }, true); engine.seek(start); },
+  error: message => say(message),
+});
 
 let engine;
 let library = [];
@@ -27,11 +34,8 @@ let meters = [];
 let loadId = 0;   // lets a newer song selection cancel an older one
 let saveTimer;
 let unsaved = false;
-let powers = [];     // per stem, for the waveform
 let section = null;  // chosen part of the song, { start, end } in seconds
 let looping = false;
-let own = [];            // sections named on this device, { name, start, end }
-let sectionButtons = []; // { section, button }
 let exporting = false;
 
 const current = () => versions[version];
@@ -84,9 +88,9 @@ async function selectSong(next, { shared, note = '' } = {}) {
   song = next;
   mix = null;
   versions = {};
-  own = [];
   meters = [];
   ui.channels.replaceChildren();
+  lanes.open(song);
   setLoop(null, false);
   setTempo(1, 0);
   updateControls();
@@ -111,7 +115,6 @@ async function selectSong(next, { shared, note = '' } = {}) {
     await Promise.all([decodeNext(), decodeNext()]);
     const [saved, named] = await Promise.all([mixes.get(next.id), ownSections.get(next.id)]);
     if (id !== loadId) return;
-    own = named;
 
     version = saved?.version === 'B' ? 'B' : 'A';
     versions = { [version]: new MixHistory(unpack(saved)) };
@@ -126,7 +129,7 @@ async function selectSong(next, { shared, note = '' } = {}) {
       versions[version] = new MixHistory(unpack(shared));
     }
     engine.load(buffers);
-    powers = buffers.map(b => powerOf(b, engine.duration));
+    lanes.load(buffers, engine.duration, named);
     showMix();
     say(note);
   } catch (error) {
@@ -223,7 +226,7 @@ function bindFader(input, output, value, onChange) {
 function applyMix() {
   engine.setMix(mix.strips, mix.master);
   const anySolo = mix.strips.some(s => s.solo);
-  ui.wave.setStems(powers, mix.strips.map(s => stripGain(s, anySolo)));
+  lanes.setGains(mix.strips.map(s => stripGain(s, anySolo)));
 }
 
 /** Without a chosen section, the loop is the whole song. */
@@ -231,55 +234,9 @@ function setLoop(nextSection, on) {
   section = nextSection;
   looping = on;
   engine.setLoop(on ? section ?? { start: 0, end: engine.duration } : null);
-  ui.wave.setSection(section, looping);
+  lanes.setSelected(section, looping);
   ui.loop.setAttribute('aria-pressed', String(looping));
   ui.loop.title = section ? `Repeat ${clock(section.start)} to ${clock(section.end)}` : 'Repeat the whole song';
-  updateSections();
-}
-
-/** The sections of the song in songs.json and those named on this device, in the order of the song. */
-function renderSections() {
-  const all = mix ? [...song.sections ?? [], ...own].sort((a, b) => a.start - b.start || a.end - b.end) : [];
-  const button = (textContent, title, onClick) => {
-    const el = Object.assign(document.createElement('button'), { textContent, title });
-    el.addEventListener('click', onClick);
-    return el;
-  };
-  sectionButtons = all.map(s => ({
-    section: s,
-    button: button(s.name, `Loop ${clock(s.start)} to ${clock(s.end)}`, () => {
-      setLoop({ start: s.start, end: s.end }, true);
-      engine.seek(s.start);
-    }),
-  }));
-  ui.sections.replaceChildren(...sectionButtons.map(({ section: s, button: open }) => {
-    const item = document.createElement('li');
-    item.append(open);
-    if (own.includes(s)) {
-      const remove = button('×', 'Remove this section', () => saveSections(own.filter(o => o !== s)));
-      remove.setAttribute('aria-label', `Remove section ${s.name}`);
-      item.append(remove);
-    }
-    return item;
-  }));
-  updateSections();
-}
-
-function updateSections() {
-  const chosen = s => section !== null && s.start === section.start && s.end === section.end;
-  for (const { section: s, button } of sectionButtons) button.setAttribute('aria-pressed', String(chosen(s)));
-  ui.nameSection.disabled = !mix || !section || sectionButtons.some(b => chosen(b.section));
-}
-
-function saveSections(next) {
-  own = next;
-  renderSections();
-  ownSections.put(song.id, own).catch(error => say(`Could not save the section: ${error?.message ?? 'storage is full'}`));
-}
-
-function nameSection() {
-  const name = prompt('Name this part of the song, for example "Chorus"')?.trim();
-  if (name) saveSections([...own, { name, ...section }]);
 }
 
 const speedText = () => `${ui.speed.value}%`;
@@ -434,7 +391,6 @@ function updateControls() {
     ? 'Songs added on this device cannot be shared by link' : 'Copy a link to this song with your mix';
   for (const el of [ui.play, ui.stop, ui.loop, ui.speed, ui.pitch, ui.reset, ui.master]) el.disabled = !ready;
   ui.remove.hidden = !song?.local;
-  renderSections();
   updateVersions();
   renderCredit(song?.credit);
 }
@@ -451,14 +407,13 @@ function renderCredit(credit) {
   );
 }
 
-const clock = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 const meterLevel = peak => Math.max(FLOOR_DB, 20 * Math.log10(peak || 1e-6));
 
 function frame() {
   if (engine.playing && engine.position >= engine.duration) engine.stop();
   const position = engine.position;
   const time = `${clock(position)} / ${clock(engine.duration)}`;
-  ui.wave.setPosition(position, engine.duration, time);
+  lanes.setPosition(position, engine.duration, time);
   ui.time.textContent = time;
   ui.play.textContent = engine.playing ? 'Pause' : 'Play';
   engine.channels.forEach((c, i) => { if (meters[i]) meters[i].value = meterLevel(c.peak); });
@@ -480,9 +435,6 @@ async function main() {
     slider.addEventListener('change', apply); // on release, because a change restarts the stems
     slider.addEventListener('dblclick', () => { slider.value = slider.defaultValue; apply(); });
   }
-  ui.nameSection.addEventListener('click', nameSection);
-  ui.wave.addEventListener('seek', e => engine.seek(e.detail));
-  ui.wave.addEventListener('section', e => setLoop(e.detail, Boolean(e.detail)));
   ui.files.addEventListener('change', async () => {
     await importSong(ui.files.files);
     ui.files.value = '';
@@ -508,8 +460,10 @@ async function main() {
     song = mix = null;
     versions = {};
     ui.channels.replaceChildren();
+    lanes.open(null);
     setLoop(null, false);
     setTempo(1, 0);
+    closedLanes.remove(id);
     await Promise.all([localSongs.remove(id), mixes.remove(id), ownSections.remove(id)]);
     updateControls();
     await refreshLibrary();

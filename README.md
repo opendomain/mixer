@@ -37,16 +37,20 @@ with the songs that have been opened before.
 
 ## Loop a section
 
-Drag across the waveform to choose a section and repeat it; **Loop** turns the repeat on or off.
-The waveform shows the stems you can hear, so soloing a stem shows where it plays.
+Drag across a waveform to choose a section and repeat it; **Loop** turns the repeat on or off.
 
-The buttons above the waveform are the sections of the song; click one to loop it. **+ Name section** adds the
-part you have selected. Sections added that way are stored on that device only. To give a song sections
-for everyone, list them in `songs.json`, with times in seconds:
+The first waveform is the full mix, and shows the stems you can hear. Below it, every track has its own,
+which is dimmed while the track is silent. Click a name to fold or unfold its waveform; this is remembered per song.
+
+The buttons above a waveform are its sections; click one to loop that part, with all tracks playing.
+**+ Section** names the part you have selected, on the full mix or on one track. Sections added that way are
+stored on that device only. To give a song sections for everyone, list them in `songs.json`, with times in
+seconds, and with the name of a `track` if they belong to one:
 
     "sections": [
       { "name": "Intro", "start": 0, "end": 12.5 },
-      { "name": "Verse 1", "start": 12.5, "end": 41 }
+      { "name": "Verse 1", "start": 12.5, "end": 41 },
+      { "name": "Solo", "track": "Lead Guitar", "start": 60, "end": 75.5 }
     ]
 
 ## Speed and pitch
@@ -100,6 +104,7 @@ The stems in `audio/a-spatial-voyage-from-a-to-b/` are the original files, renam
 |---|---|
 | js/engine.js | Web Audio graph and transport |
 | js/meter-worklet.js | AudioWorklet peak meter |
+| js/lanes.js | The waveforms and sections of the full mix and the tracks |
 | js/waveform.js | `<wave-form>` custom element: seek bar and loop selection |
 | js/vendor/ | Signalsmith Stretch, for speed and pitch |
 | js/drop.js | Files and folders dropped on the page |

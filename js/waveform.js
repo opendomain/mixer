@@ -1,4 +1,5 @@
 // <wave-form>: song overview. Click to seek, drag to choose a section, double-click to clear it.
+// With role="img" it works the same for the mouse, but it is not a keyboard control.
 // Fires "seek" (detail: seconds) and "section" (detail: { start, end } or null).
 
 const BUCKETS = 1000;
@@ -32,14 +33,18 @@ class WaveForm extends HTMLElement {
   #section = null;
   #dragged = null; // section being chosen
   #looping = false;
+  #isSlider = true;
   #drawn = '';     // what is on the canvas, to skip needless redraws
 
   connectedCallback() {
     if (this.#canvas.isConnected) return;
     this.append(this.#canvas);
-    this.tabIndex = 0;
-    this.setAttribute('role', 'slider');
-    this.setAttribute('aria-valuemin', 0);
+    this.#isSlider = this.getAttribute('role') !== 'img';
+    if (this.#isSlider) {
+      this.tabIndex = 0;
+      this.setAttribute('role', 'slider');
+      this.setAttribute('aria-valuemin', 0);
+    }
     this.accent = getComputedStyle(this).getPropertyValue('--accent').trim();
     new ResizeObserver(() => this.#redraw()).observe(this);
 
@@ -104,7 +109,7 @@ class WaveForm extends HTMLElement {
     this.#position = position;
     this.#duration = duration;
     const second = Math.floor(position);
-    if (Number(this.getAttribute('aria-valuenow') ?? -1) !== second) {
+    if (this.#isSlider && Number(this.getAttribute('aria-valuenow') ?? -1) !== second) {
       this.setAttribute('aria-valuenow', second);
       this.setAttribute('aria-valuemax', Math.floor(duration));
       this.setAttribute('aria-valuetext', text);
