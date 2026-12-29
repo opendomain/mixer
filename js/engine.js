@@ -7,13 +7,27 @@ export const defaultStrip = () => ({
 });
 
 const RAMP = 0.015; // time constant that avoids zipper noise and clicks
-const ramp = (param, value, ctx) => param.setTargetAtTime(value, ctx.currentTime, RAMP);
+const ramp = (param, value, ctx) => {
+  if (ctx instanceof OfflineAudioContext) param.value = value; // a render starts at its final settings
+  else param.setTargetAtTime(value, ctx.currentTime, RAMP);
+};
 
 function meter(ctx, source, onPeak) {
   const node = new AudioWorkletNode(ctx, 'peak-meter', { numberOfOutputs: 0 });
   node.port.onmessage = e => onPeak(e.data);
   source.connect(node);
   return node;
+}
+
+/** Master fader and output, shared by live playback and rendering. */
+function masterBus(ctx) {
+  const master = new GainNode(ctx);
+  // Safety limiter so that boosted mixes do not clip harshly.
+  const limiter = new DynamicsCompressorNode(ctx, {
+    threshold: -1, knee: 0, ratio: 20, attack: 0.003, release: 0.1,
+  });
+  master.connect(limiter).connect(ctx.destination);
+  return master;
 }
 
 /** One channel strip: HPF -> low -> mid -> high -> pan -> fader -> master. */
@@ -33,7 +47,7 @@ class Channel {
     this.input = this.hpf;
     this.hpf.connect(this.low).connect(this.mid).connect(this.high)
       .connect(this.panner).connect(this.gain).connect(destination);
-    this.meter = meter(ctx, this.gain, p => { this.peak = p; });
+    if (ctx instanceof AudioContext) this.meter = meter(ctx, this.gain, p => { this.peak = p; });
   }
 
   apply(s, anySolo) {
@@ -71,12 +85,7 @@ export class Engine {
 
   constructor(ctx) {
     this.ctx = ctx;
-    this.master = new GainNode(ctx);
-    // Safety limiter so that boosted mixes do not clip harshly.
-    const limiter = new DynamicsCompressorNode(ctx, {
-      threshold: -1, knee: 0, ratio: 20, attack: 0.003, release: 0.1,
-    });
-    this.master.connect(limiter).connect(ctx.destination);
+    this.master = masterBus(ctx);
     meter(ctx, this.master, p => { this.masterPeak = p; });
   }
 
@@ -141,6 +150,23 @@ export class Engine {
     this.pause();
     this.#offset = Math.min(Math.max(0, seconds), this.duration);
     if (resume) await this.play();
+  }
+
+  /** Renders the whole song through the given mix, faster than real time. */
+  render(strips, masterDb) {
+    const { sampleRate } = this.ctx;
+    const ctx = new OfflineAudioContext(2, Math.ceil(this.duration * sampleRate), sampleRate);
+    const master = masterBus(ctx);
+    master.gain.value = dbToGain(masterDb);
+    const anySolo = strips.some(s => s.solo);
+    this.channels.forEach(({ buffer }, i) => {
+      const channel = new Channel(ctx, buffer, master);
+      channel.apply(strips[i], anySolo);
+      const source = new AudioBufferSourceNode(ctx, { buffer });
+      source.connect(channel.input);
+      source.start();
+    });
+    return ctx.startRendering();
   }
 
   decode(data) {

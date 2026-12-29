@@ -1,5 +1,6 @@
 import './knob.js';
 import { Engine, FLOOR_DB, defaultStrip } from './engine.js';
+import { encodeWav } from './wav.js';
 import { localSongs, mixes, trackData, cachedCount, clearTrackCache } from './store.js';
 
 const $ = selector => document.querySelector(selector);
@@ -7,7 +8,7 @@ const ui = {
   songs: $('#songs'), channels: $('#channels'), status: $('#status'), credit: $('#credit'), cacheInfo: $('#cache-info'),
   play: $('#play'), stop: $('#stop'), seek: $('#seek'), time: $('#time'),
   master: $('#master-fader'), masterMeter: $('#master-meter'),
-  files: $('#files'), remove: $('#remove'), reset: $('#reset'), clear: $('#clear-cache'),
+  files: $('#files'), remove: $('#remove'), reset: $('#reset'), export: $('#export'), clear: $('#clear-cache'),
 };
 
 let engine;
@@ -18,6 +19,7 @@ let meters = [];
 let loadId = 0;   // lets a newer song selection cancel an older one
 let saveTimer;
 let seeking = false;
+let exporting = false;
 
 const say = (text = '') => { ui.status.textContent = text; };
 
@@ -187,8 +189,33 @@ async function importSong(files) {
   await selectSong(library.find(s => s.id === added.id));
 }
 
+/** Saves what you hear, including mutes and solos, as a WAV file. */
+async function exportMix() {
+  const id = loadId;
+  const { title } = song;
+  exporting = true;
+  updateControls();
+  say('Exporting…');
+  let message = '';
+  try {
+    const blob = encodeWav(await engine.render(mix.strips, mix.master));
+    const href = URL.createObjectURL(blob);
+    const download = `${title.replace(/[\\/:*?"<>|]/g, '_')}.wav`;
+    Object.assign(document.createElement('a'), { href, download }).click();
+    setTimeout(() => URL.revokeObjectURL(href), 60_000); // give the download time to start
+    message = `Exported ${download}`;
+  } catch (error) {
+    console.error(error);
+    message = `Could not export "${title}": ${error.message}`;
+  }
+  exporting = false;
+  if (id === loadId) say(message); // otherwise another song is reporting its progress
+  updateControls();
+}
+
 function updateControls() {
   const ready = Boolean(mix);
+  ui.export.disabled = !ready || exporting;
   for (const el of [ui.play, ui.stop, ui.seek, ui.reset, ui.master]) el.disabled = !ready;
   ui.remove.hidden = !song?.local;
   renderCredit(song?.credit);
@@ -236,6 +263,7 @@ async function main() {
     await importSong(ui.files.files);
     ui.files.value = '';
   });
+  ui.export.addEventListener('click', exportMix);
   ui.reset.addEventListener('click', async () => {
     clearTimeout(saveTimer);
     await mixes.remove(song.id);
