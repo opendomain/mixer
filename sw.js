@@ -5,6 +5,7 @@ const FILES = [
   'js/app.js', 'js/engine.js', 'js/knob.js', 'js/store.js', 'js/meter-worklet.js',
   'js/wav.js', 'js/waveform.js', 'js/share.js', 'js/history.js', 'js/drop.js',
   'js/vendor/signalsmith-stretch.js',
+  'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
 self.addEventListener('install', e => {

@@ -29,6 +29,12 @@ On the server: put files under `audio/<song>/` and add an entry to `songs.json`.
 Tracks are cached by URL, so give a changed file a new URL (for example `bass.mp3?v=2`).
 For Creative Commons songs, add a `credit` object; the player shows it under the controls.
 
+## Install as an app
+
+The mixer can be installed: use the install button in the address bar of Chrome or Edge, **Add to Home Screen**
+in the share menu on an iPhone or iPad, or **Install app** in the menu of Chrome on Android. It works offline,
+with the songs that have been opened before.
+
 ## Loop a section
 
 Drag across the waveform to choose a section and repeat it; **Loop** turns the repeat on or off.
@@ -103,6 +109,7 @@ The stems in `audio/a-spatial-voyage-from-a-to-b/` are the original files, renam
 | js/store.js | Cache Storage and IndexedDB |
 | js/knob.js | `<rotary-knob>` custom element |
 | js/app.js | UI |
+| manifest.webmanifest, icons/ | Name and icons of the installed app |
 | sw.js | Offline support for the app files |
 | tools/make_demo_audio.py | Regenerates the demo tracks |
 
