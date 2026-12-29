@@ -16,15 +16,40 @@ const LIMITS = {
 export const clean = (value, initial, [min, max]) =>
   (Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : initial);
 
+/** A valid value for a control of a strip, or undefined when there is no such control. */
+export function cleanSetting(key, value) {
+  const initial = Object.entries(defaultStrip()).find(([name]) => name === key)?.[1];
+  return typeof initial === 'number' ? clean(value, initial, LIMITS[key]) : initial === undefined ? undefined : value === true;
+}
+
 /** A complete, valid strip from stored or shared settings, which may lack keys or hold bad values. */
-export const cleanStrip = saved => Object.fromEntries(Object.entries(defaultStrip()).map(([key, initial]) =>
-  [key, typeof initial === 'boolean' ? saved?.[key] === true : clean(saved?.[key], initial, LIMITS[key])]));
+export const cleanStrip = saved =>
+  Object.fromEntries(Object.keys(defaultStrip()).map(key => [key, cleanSetting(key, saved?.[key])]));
 
 const RAMP = 0.015; // time constant that avoids zipper noise and clicks
-const ramp = (param, value, ctx) => {
-  if (ctx instanceof OfflineAudioContext) param.value = value; // a render starts at its final settings
-  else param.setTargetAtTime(value, ctx.currentTime, RAMP);
-};
+const AHEAD = 0.2;  // seconds that changes are scheduled in advance, to be exactly on time
+
+/** Sets audio parameters, now or at a later time of the context. */
+class Params {
+  #targets = new Map(); // the latest value of each parameter
+
+  constructor(ctx) {
+    this.ctx = ctx;
+  }
+
+  set(param, value, when) {
+    if (this.#targets.get(param) === value) return;
+    this.#targets.set(param, value);
+    if (when === undefined && this.ctx instanceof OfflineAudioContext) param.value = value; // a render starts like this
+    else param.setTargetAtTime(value, when ?? this.ctx.currentTime, RAMP);
+  }
+
+  /** Drops the changes that are still to come. */
+  cancel() {
+    for (const param of this.#targets.keys()) param.cancelScheduledValues(this.ctx.currentTime);
+    this.#targets.clear();
+  }
+}
 
 function meter(ctx, source, onPeak) {
   const node = new AudioWorkletNode(ctx, 'peak-meter', { numberOfOutputs: 0 });
@@ -127,25 +152,25 @@ class Channel {
   }
 
   /** At another speed, the stem reaches the EQ with its frequencies multiplied by that speed, so the EQ follows. */
-  apply(s, anySolo, speed) {
-    const { ctx } = this;
-    ramp(this.hpf.frequency, (s.hpf ? 80 : 10) * speed, ctx);
-    ramp(this.low.frequency, LOW_FREQ * speed, ctx);
-    ramp(this.low.gain, s.low, ctx);
-    ramp(this.mid.gain, s.mid, ctx);
-    ramp(this.mid.frequency, s.midFreq * speed, ctx);
-    ramp(this.high.frequency, HIGH_FREQ * speed, ctx);
-    ramp(this.high.gain, s.high, ctx);
-    ramp(this.panner.pan, s.pan, ctx);
+  apply(s, gain, speed, params, when) {
+    const set = (param, value) => params.set(param, value, when);
+    set(this.hpf.frequency, (s.hpf ? 80 : 10) * speed);
+    set(this.low.frequency, LOW_FREQ * speed);
+    set(this.low.gain, s.low);
+    set(this.mid.gain, s.mid);
+    set(this.mid.frequency, s.midFreq * speed);
+    set(this.high.frequency, HIGH_FREQ * speed);
+    set(this.high.gain, s.high);
+    set(this.panner.pan, s.pan);
     const comp = s.comp / 100; // one knob: more means a lower threshold and a higher ratio
     if (this.comp) {
-      ramp(this.comp.threshold, -30 * comp, ctx);
-      ramp(this.comp.knee, 10 * comp, ctx);
-      ramp(this.comp.ratio, 1 + 3 * comp, ctx);
+      set(this.comp.threshold, -30 * comp);
+      set(this.comp.knee, 10 * comp);
+      set(this.comp.ratio, 1 + 3 * comp);
     }
-    if (this.send) ramp(this.send.gain, 2.5 * (s.reverb / 100) ** 2, ctx); // finer control of small amounts
+    if (this.send) set(this.send.gain, 2.5 * (s.reverb / 100) ** 2); // finer control of small amounts
     // Browsers raise the level after compression; take part of that back, so the balance of the mix holds.
-    ramp(this.gain.gain, stripGain(s, anySolo) * dbToGain(-5 * comp), ctx);
+    set(this.gain.gain, gain * dbToGain(-5 * comp));
   }
 
   /** Adds silence at the end, so that a loop is equally long in every stem. */
@@ -163,6 +188,12 @@ class Channel {
   }
 }
 
+/** Sets everything to one state of a score. */
+function applyState({ master, strips, gains }, { channels, bus, speed, params }, when) {
+  channels.forEach((c, i) => c.apply(strips[i], gains[i], speed, params, when));
+  params.set(bus.master.gain, dbToGain(master), when);
+}
+
 export class Engine {
   channels = [];
   duration = 0;
@@ -174,7 +205,10 @@ export class Engine {
   #offset = 0;
   #loop = null;   // { start, end } in seconds
   #wraps = false; // whether the current playback repeats the loop
-  #mix = null;    // the latest arguments of setMix
+  #score = null;  // what the controls are at every moment, see automation.js
+  #params;
+  #scheduled = 0; // how far the changes of the score are scheduled, in seconds of song played since the start
+  #place = 0;     // the position in the song at that point
   #shifter;       // promise of the pitch shifter
   #output;        // what the master fader is connected to
   #latency = 0;   // seconds that the shifter delays the sound
@@ -191,17 +225,31 @@ export class Engine {
     this.bus = masterBus(ctx);
     this.master = this.bus.master;
     this.#output = this.bus.limiter;
-    meter(ctx, this.master, p => { this.masterPeak = p; });
+    this.#params = new Params(ctx);
+    // The meter also is the clock for the changes. Unlike a timer, it keeps running in a hidden tab.
+    meter(ctx, this.master, p => { this.masterPeak = p; this.#schedule(); });
   }
 
   /** The place in the song that is heard now, in seconds at normal speed. */
   get position() {
-    if (!this.playing) return this.#offset;
-    const elapsed = Math.max(0, this.ctx.currentTime - this.#startedAt - this.#latency) * this.tempo.speed;
+    return this.playing ? this.#placeAfter(this.#elapsed(this.#latency)) : this.#offset;
+  }
+
+  /** Seconds of the song that the stems have played, or that have come out of the shifter after a delay. */
+  #elapsed(delay = 0) {
+    return Math.max(0, this.ctx.currentTime - this.#startedAt - delay) * this.tempo.speed;
+  }
+
+  #placeAfter(elapsed) {
     const position = this.#offset + elapsed;
     if (!this.#wraps) return Math.min(this.duration, position);
     const { start, end } = this.#loop;
     return position < end ? position : start + (position - start) % (end - start);
+  }
+
+  #moveTo(offset) {
+    this.#offset = offset;
+    this.#applyMix();
   }
 
   load(buffers) {
@@ -216,15 +264,44 @@ export class Engine {
     this.channels = [];
     this.duration = 0;
     this.#loop = null;
-    this.#mix = null;
+    this.#score = null;
+    this.#params.cancel();
     this.#offset = 0;
   }
 
-  setMix(strips, masterDb) {
-    this.#mix = [strips, masterDb];
-    const anySolo = strips.some(s => s.solo);
-    this.channels.forEach((c, i) => c.apply(strips[i], anySolo, this.tempo.speed));
-    ramp(this.master.gain, dbToGain(masterDb), this.ctx);
+  setMix(score) {
+    this.#score = score;
+    this.#applyMix();
+  }
+
+  get #target() {
+    return { channels: this.channels, bus: this.bus, speed: this.tempo.speed, params: this.#params };
+  }
+
+  /** Sets everything as it is at this place in the song, and starts scheduling from here. */
+  #applyMix() {
+    if (!this.#score) return;
+    // The stems are ahead of what is heard by the delay of the shifter.
+    this.#scheduled = this.playing ? this.#elapsed() : 0;
+    this.#place = this.playing ? this.#placeAfter(this.#scheduled) : this.#offset;
+    this.#params.cancel();
+    applyState(this.#score.at(this.#place), this.#target);
+    this.#schedule();
+  }
+
+  /** Schedules the next changes, and the return to the start of the loop. */
+  #schedule() {
+    if (!this.playing || !this.#score) return;
+    const { speed } = this.tempo;
+    const until = this.#elapsed() + AHEAD * speed;
+    for (;;) {
+      const end = this.#wraps ? this.#loop.end : this.duration;
+      const next = Math.min(end, this.#score.next(this.#place));
+      if (this.#scheduled + next - this.#place > until || (next === end && !this.#wraps)) return;
+      this.#scheduled += next - this.#place;
+      this.#place = next === end ? this.#loop.start : next;
+      applyState(this.#score.at(this.#place), this.#target, this.#startedAt + this.#scheduled / speed);
+    }
   }
 
   /** Changes the speed (a factor) without the pitch, and the pitch (in semitones) without the speed. */
@@ -255,7 +332,7 @@ export class Engine {
       this.master.connect(output);
       this.#output = output;
     }
-    if (this.#mix) this.setMix(...this.#mix);
+    this.#applyMix();
     if (resume) await this.play();
   }
 
@@ -283,19 +360,21 @@ export class Engine {
       return [source];
     });
     this.playing = true;
+    this.#applyMix();
   }
 
   pause() {
     if (!this.playing) return;
-    this.#offset = this.position;
+    const { position } = this;
     this.playing = false;
     this.#sources.forEach(s => { s.stop(); s.disconnect(); });
     this.#sources = [];
+    this.#moveTo(position);
   }
 
   stop() {
     this.pause();
-    this.#offset = this.#loop?.start ?? 0;
+    this.#moveTo(this.#loop?.start ?? 0);
   }
 
   /** Repeats a section ({ start, end } in seconds), or plays normally when null. */
@@ -307,7 +386,7 @@ export class Engine {
     const snap = seconds => Math.round(Math.min(seconds, this.duration) * sampleRate) / sampleRate;
     this.#loop = loop && { start: snap(loop.start), end: snap(loop.end) };
     if (loop && (this.#offset < this.#loop.start || this.#offset >= this.#loop.end)) {
-      this.#offset = this.#loop.start;
+      this.#moveTo(this.#loop.start);
     }
     if (resume) await this.play();
   }
@@ -315,38 +394,39 @@ export class Engine {
   async seek(seconds) {
     const resume = this.playing;
     this.pause();
-    this.#offset = Math.min(Math.max(0, seconds), this.duration);
+    this.#moveTo(Math.min(Math.max(0, seconds), this.duration));
     if (resume) await this.play();
   }
 
-  /** Renders the whole song through the given mix and the current tempo, faster than real time. */
-  async render(strips, masterDb) {
+  /** Renders the whole song with a score and the current tempo, faster than real time. */
+  async render(score) {
     const { sampleRate } = this.ctx;
-    const { tempo } = this;
-    // Copies, because the song or mix can change while the shifter loads.
-    const stems = this.channels.map(({ buffer }, i) => ({ buffer, strip: { ...strips[i] } }));
-    const anySolo = strips.some(s => s.solo);
-    // Effects that no strip uses are left out, because they take time to render.
-    const useComp = strips.some(s => s.comp);
-    const useReverb = strips.some(s => s.reverb && stripGain(s, anySolo));
+    const { tempo, duration } = this;
+    const buffers = this.channels.map(c => c.buffer); // now, because the song can change while the shifter loads
+    // Effects that are never used are left out, because they take time to render.
+    const useComp = score.some(({ strips }) => strips.some(s => s.comp));
+    const useReverb = score.some(({ strips, gains }) => strips.some((s, i) => s.reverb && gains[i]));
     const tail = useReverb ? REVERB_SECONDS : 0;
     const lead = Math.round(this.#latency * sampleRate); // silence while the shifter starts
-    const length = lead + Math.ceil((this.duration / tempo.speed + tail) * sampleRate);
+    const length = lead + Math.ceil((duration / tempo.speed + tail) * sampleRate);
     const ctx = new OfflineAudioContext(2, length, sampleRate);
     const bus = masterBus(ctx, { useReverb });
-    bus.master.gain.value = dbToGain(masterDb);
     if (lead) {
       const shifter = await createShifter(ctx, bus.limiter);
       await tune(shifter, tempo);
       bus.master.disconnect(bus.limiter);
       bus.master.connect(shifter.node);
     }
-    for (const { buffer, strip } of stems) {
-      const channel = new Channel(ctx, buffer, bus, { useComp });
-      channel.apply(strip, anySolo, tempo.speed);
+    const channels = buffers.map(buffer => new Channel(ctx, buffer, bus, { useComp }));
+    for (const { buffer, input } of channels) {
       const source = new AudioBufferSourceNode(ctx, { buffer, playbackRate: tempo.speed });
-      source.connect(channel.input);
+      source.connect(input);
       source.start();
+    }
+    const target = { channels, bus, speed: tempo.speed, params: new Params(ctx) };
+    applyState(score.at(0), target);
+    for (let time = score.next(0); time < duration; time = score.next(time)) {
+      applyState(score.at(time), target, time / tempo.speed);
     }
     const rendered = await ctx.startRendering();
     return lead ? trimStart(rendered, lead) : rendered;

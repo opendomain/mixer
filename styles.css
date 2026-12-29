@@ -61,8 +61,11 @@ rotary-knob.red { --cap: #ff6b6b; }
 .mix wave-form { flex-basis: 72px; }
 .closed .lane-body, .closed .add-section { display: none; }
 .silent wave-form { opacity: .35; }
-.lane ul { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
-.lane li { display: flex; margin-bottom: 4px; }
+/* One line that is always there, so that the page does not move while someone uses the controls. */
+.lane ul { position: relative; display: flex; gap: 6px; height: 26px; overflow-x: auto; scrollbar-width: none; list-style: none; margin: 0; padding: 0; }
+.lane li { flex: none; display: flex; height: 22px; }
+.remembered { border-color: #6d5a99; font-variant-numeric: tabular-nums; }
+.lane li [aria-current="true"] { background: #4b3d70; }
 .lane li button:first-child:not(:last-child) { border-radius: 6px 0 0 6px; }
 .lane li button + button { border-radius: 0 6px 6px 0; margin-left: -1px; }
 .lane li [aria-pressed="true"] { background: #23704e; }

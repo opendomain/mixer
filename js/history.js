@@ -17,15 +17,18 @@ export class MixHistory {
   get canUndo() { return this.#undo.length > 0; }
   get canRedo() { return this.#redo.length > 0; }
 
+  /** Whether a change of a named control now is still part of the last step. */
+  continues(control) {
+    return Boolean(control) && control === this.#control && performance.now() - this.#time < PAUSE;
+  }
+
   /** Call after changing this.mix. One drag of a named control is one step; without a name, every call is a step. */
   record(control) {
-    const now = performance.now();
-    const sameStep = control && control === this.#control && now - this.#time < PAUSE;
-    if (!sameStep) this.#undo = [...this.#undo, this.#last].slice(-STEPS);
+    if (!this.continues(control)) this.#undo = [...this.#undo, this.#last].slice(-STEPS);
     this.#redo = [];
     this.#last = structuredClone(this.mix);
     this.#control = control;
-    this.#time = now;
+    this.#time = performance.now();
   }
 
   replace(mix) {

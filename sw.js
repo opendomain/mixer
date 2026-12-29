@@ -3,7 +3,7 @@ const SHELL = 'mixer-shell-v1';
 const FILES = [
   './', 'index.html', 'styles.css', 'songs.json',
   'js/app.js', 'js/engine.js', 'js/knob.js', 'js/store.js', 'js/meter-worklet.js',
-  'js/wav.js', 'js/waveform.js', 'js/lanes.js', 'js/strip.js', 'js/share.js', 'js/history.js', 'js/drop.js',
+  'js/wav.js', 'js/waveform.js', 'js/lanes.js', 'js/strip.js', 'js/automation.js', 'js/share.js', 'js/history.js', 'js/drop.js',
   'js/vendor/signalsmith-stretch.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

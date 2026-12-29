@@ -72,11 +72,15 @@ class RotaryKnob extends HTMLElement {
     this.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  /** A value as text, with the unit. */
+  textOf(v) {
+    return `${Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v)} ${this.getAttribute('unit') ?? ''}`.trim();
+  }
+
   #render() {
     if (!this.dial) return;
     const v = this.value;
-    const unit = this.getAttribute('unit') ?? '';
-    const text = `${Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v)} ${unit}`.trim();
+    const text = this.textOf(v);
     this.dial.style.setProperty('--angle', `${-135 + this.#pos * 270}deg`);
     this.dial.setAttribute('aria-valuenow', v.toFixed(2));
     this.dial.setAttribute('aria-valuetext', text);

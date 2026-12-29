@@ -26,6 +26,7 @@ export class Lanes {
   #song = null;
   #powers = null;  // per track, once the audio is loaded
   #own = [];       // sections named on this device, { name, start, end, track }; no track means the full mix
+  #remembered = []; // sections with changes of the controls, see automation.js
   #closed = new Set();
   #selected = null; // { start, end }
   #start = 0;       // of the part of the tracks in view, in seconds
@@ -35,7 +36,8 @@ export class Lanes {
 
   /**
    * view: the elements { bar, foldAll, zoom, scroll }
-   * on: { change(track number or null, control, value), seek(seconds), select(part or null), open(section), error(message) }
+   * on: { change(track name or undefined, control, value), seek(seconds), select(part or null), open(section),
+   *   forget(section), error(message) }
    */
   constructor(root, template, view, on) {
     this.#root = root;
@@ -57,8 +59,9 @@ export class Lanes {
     this.#song = song;
     this.#powers = null;
     this.#own = [];
+    this.#remembered = [];
     this.#closed = song ? closedLanes.get(song.id) : new Set();
-    this.#lanes = song ? [undefined, ...song.tracks.map(t => t.name)].map((track, i) => this.#create(track, i - 1)) : [];
+    this.#lanes = song ? [undefined, ...song.tracks.map(t => t.name)].map(track => this.#create(track)) : [];
     this.#root.replaceChildren(...this.#lanes.map(lane => lane.el));
     this.#showFolds();
     this.#view.bar.hidden = !song;
@@ -68,25 +71,31 @@ export class Lanes {
   load(buffers, duration, own) {
     this.#powers = buffers.map(buffer => powerOf(buffer, duration));
     this.#own = own;
-    this.#lanes.slice(1).forEach((lane, i) => lane.wave.setStems([this.#powers[i]], [1]));
+    this.#lanes.slice(1).forEach((lane, i) => lane.wave.setStems([this.#powers[i]], () => [1]));
+  }
+
+  /** Shows the sections of a score, and what the full mix sounds like with it. */
+  setMix(score) {
+    this.#remembered = score.sections;
+    this.#lanes[0].wave.setStems(this.#powers, seconds => score.at(seconds).gains);
+    for (const { track, wave } of this.#lanes) {
+      wave.setTicks(score.sections.filter(s => s.track === track).map(s => s.start));
+    }
     this.#renderSections();
   }
 
-  /** Puts the values of a mix on the controls: { master, strips[] }. */
-  showMix({ master, strips }) {
+  /** Puts the controls as they are at one moment of a score. */
+  showControls({ master, strips, gains }) {
     this.#lanes[0].strip.show({ fader: master });
-    this.#lanes.slice(1).forEach((lane, i) => lane.strip.show(strips[i]));
+    this.#lanes.slice(1).forEach(({ strip, el }, i) => {
+      strip.show(strips[i]);
+      el.classList.toggle('silent', gains[i] === 0);
+    });
   }
 
   /** In dB. There are no tracks yet while a song loads. */
   setLevels(master, tracks) {
     this.#lanes.forEach(({ strip }, i) => { strip.level = (i ? tracks[i - 1] : master) ?? FLOOR_DB; });
-  }
-
-  /** Follows the faders, mutes and solos: linear gains, one per track. */
-  setGains(gains) {
-    this.#lanes[0].wave.setStems(this.#powers, gains);
-    this.#lanes.slice(1).forEach((lane, i) => lane.el.classList.toggle('silent', gains[i] === 0));
   }
 
   setSelected(part, looping) {
@@ -122,6 +131,19 @@ export class Lanes {
       else wave.setView(null, end > 0 ? view : null);
       wave.setPosition(position, duration, text);
     });
+    this.#markCurrent();
+  }
+
+  /** Marks the buttons of the sections whose changes are in effect, and keeps them in view. */
+  #markCurrent() {
+    for (const lane of this.#lanes) {
+      const current = lane.buttons.findLast(({ section }) => section.points && section.start <= this.#position + 0.001)?.button;
+      if (current === lane.current) continue;
+      lane.current?.removeAttribute('aria-current');
+      lane.current = current;
+      current?.setAttribute('aria-current', 'true');
+      lane.list.scrollLeft = current ? current.offsetLeft - lane.list.clientWidth / 2 : 0;
+    }
   }
 
   #scrollTo(start) {
@@ -129,15 +151,14 @@ export class Lanes {
     this.#heldUntil = performance.now() + HOLD;
   }
 
-  /** i is the number of the track. */
-  #create(track, i) {
+  #create(track) {
     const el = this.#template.content.firstElementChild.cloneNode(true);
     const isMix = track === undefined;
     if (isMix) for (const part of el.querySelectorAll('.track-only')) part.remove();
     el.classList.add(isMix ? 'mix' : 'track');
     const lane = {
       track, el, buttons: [],
-      strip: new Strip(el, track ?? 'Master', (control, value) => this.#on.change(isMix ? null : i, control, value)),
+      strip: new Strip(el, track ?? 'Master', (control, value) => this.#on.change(track, control, value)),
       fold: el.querySelector('.fold'), wave: el.querySelector('wave-form'),
       list: el.querySelector('ul'), add: el.querySelector('.add-section'),
     };
@@ -153,6 +174,11 @@ export class Lanes {
     lane.add.setAttribute('aria-label', `Name the selected part, in ${name}`);
     lane.add.addEventListener('click', () => this.#nameSection(lane));
     lane.list.setAttribute('aria-label', `Sections of ${name}`);
+    lane.list.addEventListener('wheel', e => {
+      if (e.deltaX || lane.list.scrollWidth <= lane.list.clientWidth) return;
+      e.preventDefault();
+      lane.list.scrollLeft += e.deltaY;
+    }, { passive: false });
     if (!isMix) {
       lane.wave.setAttribute('role', 'img'); // the keyboard needs only one of them to seek with
       lane.wave.addEventListener('wheel', e => {
@@ -188,20 +214,27 @@ export class Lanes {
     this.#view.foldAll.textContent = this.#allClosed ? 'Unfold all' : 'Fold all';
   }
 
-  /** Lists the sections in songs.json and those named on this device, in the order of the song. */
+  /** Lists the sections in songs.json, those named on this device and those with changes, in the order of the song. */
   #renderSections() {
-    const all = [...this.#song.sections ?? [], ...this.#own].sort((a, b) => a.start - b.start || a.end - b.end);
+    const all = [...this.#song.sections ?? [], ...this.#own, ...this.#remembered]
+      .sort((a, b) => a.start - b.start || a.end - b.end);
     for (const lane of this.#lanes) {
-      lane.buttons = all.filter(s => s.track === lane.track).map(section => ({
-        section,
-        button: createButton(section.name, `Loop ${clock(section.start)} to ${clock(section.end)}`,
-          () => this.#on.open(section)),
-      }));
+      lane.buttons = all.filter(s => s.track === lane.track).map(section => {
+        let title = `Loop ${clock(section.start)} to ${clock(section.end)}`;
+        if (section.points) {
+          const values = new Map(section.points.map(([, control, value]) => [control, value])); // the last of each
+          title += `\nSets ${[...values].map(([control, value]) => lane.strip.describe(control, value)).join(', ')}`;
+        }
+        const button = createButton(section.name, title, () => this.#on.open(section));
+        button.classList.toggle('remembered', Boolean(section.points));
+        return { section, button };
+      });
       lane.list.replaceChildren(...lane.buttons.map(({ section, button }) => {
         const item = document.createElement('li');
         item.append(button);
-        if (this.#own.includes(section)) {
-          const remove = createButton('×', 'Remove this section', () => this.#save(this.#own.filter(s => s !== section)));
+        if (section.points || this.#own.includes(section)) {
+          const remove = createButton('×', section.points ? 'Remove this section and its change' : 'Remove this section',
+            () => (section.points ? this.#on.forget(section) : this.#save(this.#own.filter(s => s !== section))));
           remove.setAttribute('aria-label', `Remove section ${section.name}`);
           item.append(remove);
         }

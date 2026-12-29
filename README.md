@@ -46,6 +46,23 @@ them, or Shift and the mouse wheel. The part in view is marked on the full mix. 
 
 Click a name to fold or unfold its waveform, or use **Fold all**; this is remembered per song.
 
+## Changes during the song
+
+Every change of a control makes a section on that track, named 001, 002 and so on. It starts at the playhead and ends at
+the next change on that track, or at the end of the song. The section remembers the change, and makes it again whenever the
+song gets there: the controls move by themselves, and exports have the change too.
+
+- A drag is one change, and is repeated as the same movement.
+- Before the first section of a track, its controls are as they were. To change a control for the whole song, press
+  **Stop** first, so that the section starts at 0.
+- Changes made at the same place, for example while the song is paused, share a section. To edit a section, click it,
+  pause, and change its controls.
+- A new change replaces the rest of an earlier drag of the same control. Later sections stay as they are.
+- **×** removes a section and its change. The section before it then runs on.
+
+The sections are part of the mix, so they are saved, shared, undone and reset with it, and versions A and B have their own.
+The master volume makes sections on the full mix. Speed and pitch make none. Many changes make a long link.
+
 ## Loop a section
 
 Drag across a waveform to choose a section and repeat it; **Loop** turns the repeat on or off.
@@ -114,6 +131,7 @@ The stems in `audio/a-spatial-voyage-from-a-to-b/` are the original files, renam
 | js/meter-worklet.js | AudioWorklet peak meter |
 | js/lanes.js | The rows of the full mix and the tracks: waveforms, scrolling and sections |
 | js/strip.js | The controls in a row |
+| js/automation.js | Changes of the controls, remembered in sections |
 | js/waveform.js | `<wave-form>` custom element: drawing, seeking and loop selection |
 | js/vendor/ | Signalsmith Stretch, for speed and pitch |
 | js/drop.js | Files and folders dropped on the page |

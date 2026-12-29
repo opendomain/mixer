@@ -32,6 +32,7 @@ class WaveForm extends HTMLElement {
   #position = 0;
   #view = null;    // the part to show, { start, length } in seconds, or null for the whole song
   #marked = null;  // a part to outline, { start, length }
+  #ticks = [];     // seconds
   #startX = null;  // where the pointer went down
   #section = null;
   #dragged = null; // section being chosen
@@ -98,15 +99,22 @@ class WaveForm extends HTMLElement {
     return this.#view ?? { start: 0, length: this.#duration };
   }
 
-  /** Shows the stems as they sound together: gains are linear, one per stem. */
-  setStems(powers, gains) {
-    const levels = new Float32Array(powers[0].length);
-    powers.forEach((power, i) => {
-      const gain = gains[i] ** 2;
-      for (let s = 0; s < levels.length; s++) levels[s] += power[s] * gain;
+  /** Shows the stems as they sound together: gainsAt(seconds) returns the linear gain of each stem. */
+  setStems(powers, gainsAt) {
+    const levels = powers[0].map((_, s) => {
+      const gains = gainsAt(s / SLICES);
+      let sum = 0;
+      for (let i = 0; i < powers.length; i++) sum += powers[i][s] * gains[i] ** 2;
+      return sum;
     });
     const max = Math.sqrt(levels.reduce((a, b) => Math.max(a, b), 0)) || 1;
     this.#levels = levels.map(power => Math.sqrt(power) / max);
+    this.#redraw();
+  }
+
+  /** Marks places with a line. */
+  setTicks(seconds) {
+    this.#ticks = seconds;
     this.#redraw();
   }
 
@@ -191,6 +199,8 @@ class WaveForm extends HTMLElement {
       g.fillStyle = x < playhead ? this.accent : '#6b737e';
       g.fillRect(x, (height - size) / 2, barWidth, size);
     }
+    g.fillStyle = '#b48cff';
+    for (const tick of this.#ticks) g.fillRect(toX(tick), 0, scale, height);
     g.fillStyle = '#fff';
     g.fillRect(Math.min(playhead, width - scale), 0, scale, height);
   }

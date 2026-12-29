@@ -121,6 +121,24 @@ Build a multitrack audio mixer that runs entirely in the browser.
   - People can remove the sections they added.
   - Sections for everyone are listed in `songs.json`, with an optional `track`.
 
+### Changes during the song
+
+- Every change of a control automatically makes a new section on that track, named by a counter with 3 digits: 001, 002
+  and so on, with one counter for the whole song. The master fader makes sections on the full mix. Speed and pitch make none.
+- The section starts at the playhead and ends at the next change on that track, or at the end of the song.
+- The section remembers the change and makes it again whenever the song gets there. The controls on the page move along.
+  - At any place, the controls are the mix without sections plus all changes up to that place. So before the first section
+    of a track, its controls are as they were, and jumping, looping and stopping always give the right values.
+  - A drag is one change, and is repeated as the same movement.
+  - Changes at the same place, such as while the song is paused, share a section. This is also how to edit one.
+  - A new change replaces the rest of an earlier drag of the same control. Later sections stay as they are.
+- Schedule the changes ahead on the audio clock, so that they are on time in loops, at other speeds, in hidden tabs and
+  in exports.
+- Show these sections in violet between the named ones, highlight the current one, and mark their starts on the waveform.
+  The tooltip shows the change. Clicking a section loops it, and × removes it together with its change.
+- Keep the sections in one line that is always there and can be scrolled, so that the page does not move during use.
+- The sections are part of the mix: saved, shared, undone, reset and exported with it, and separate for A and B.
+
 ### Working on a mix
 
 - **Undo** and **Redo** for every mix change, including **Reset mix**. One drag of a control is one step. Keep up to 100
@@ -129,7 +147,8 @@ Build a multitrack audio mixer that runs entirely in the browser.
 - **A/B**: two saved versions of the mix that can be switched while playing. B starts as a copy of A. Each has its own
   undo steps, and the version last used opens with the song.
 - **Share mix**: copy a link that holds the mix after the `#`, so that no server is needed.
-  - Include only the settings that differ from the defaults, to keep it short. If copying fails, show the link.
+  - Include only the settings that differ from the defaults, to keep it short. If copying fails, show the link. Warn when
+    it is so long that some apps may cut it off.
   - Limit all values from a link to the range of the controls, because anyone can edit a link. Explain a damaged link.
   - Open a shared mix next to the visitor's own mix, as the other version, instead of replacing it. Do not save it until
     the visitor changes something. Then also remove the mix from the page address.
@@ -210,3 +229,7 @@ Short replies and housekeeping, such as deleting branches, are left out.
 **8.**
 
 > cross check all functionality and make sure it is in the pmompt
+
+**9.**
+
+> everytime the user changes a control, automtically create a new section for that track named after a 3 digit counter that increments each time. that section ends when another control is changed or the end of the track. each section remembers the control change and re-applys it when that section is hit on replays

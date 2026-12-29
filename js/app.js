@@ -3,7 +3,8 @@ import { Lanes, clock } from './lanes.js';
 import { onDrop } from './drop.js';
 import { MixHistory } from './history.js';
 import { fromHash, hasMix, toHash } from './share.js';
-import { Engine, FLOOR_DB, cleanStrip, defaultStrip, stripGain } from './engine.js';
+import { Engine, FLOOR_DB, clean, cleanStrip, defaultStrip } from './engine.js';
+import { MIN_SECTION, Score, cleanSections, rememberChange } from './automation.js';
 import { encodeWav } from './wav.js';
 import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache } from './store.js';
 
@@ -19,9 +20,14 @@ const ui = {
 const view = { bar: $('#view'), foldAll: $('#fold-all'), zoom: $('#zoom'), scroll: $('#scroll') };
 const lanes = new Lanes($('#lanes'), $('#lane-template'), view, {
   change(track, control, value) {
-    if (track === null) mix.master = value;
-    else mix.strips[track][control] = value;
-    changed(typeof value === 'number' ? `${track} ${control}` : undefined); // one drag is one step to undo
+    const step = typeof value === 'number' ? `${track} ${control}` : undefined; // one drag is one step to undo
+    const position = Math.min(engine.position, engine.duration - MIN_SECTION);
+    rememberChange(mix, { track, control, value, position, dragging: current().continues(step) });
+    changed(step);
+  },
+  forget({ track, start }) {
+    mix.sections = mix.sections.filter(s => s.track !== track || s.start !== start);
+    changed();
   },
   seek: seconds => engine.seek(seconds),
   select: part => setLoop(part, Boolean(part)),
@@ -32,7 +38,9 @@ const lanes = new Lanes($('#lanes'), $('#lane-template'), view, {
 let engine;
 let library = [];
 let song = null;
-let mix = null;   // { master, strips[] } of the version on screen
+let mix = null;   // { master, strips[], sections[], count } of the version on screen; for the last two see automation.js
+let score = null; // what the controls are at every moment of the song, with this mix
+let shown = null; // the state of the score that is on the controls
 let versions = {}; // MixHistory of A and, once used, B
 let version = 'A';
 let loadId = 0;   // lets a newer song selection cancel an older one
@@ -90,7 +98,7 @@ async function selectSong(next, { shared, note = '' } = {}) {
   if (!shared) clearLink();
   engine.unload();
   song = next;
-  mix = null;
+  mix = score = null;
   versions = {};
   lanes.open(song);
   setLoop(null, false);
@@ -118,6 +126,8 @@ async function selectSong(next, { shared, note = '' } = {}) {
     const [saved, named] = await Promise.all([mixes.get(next.id), ownSections.get(next.id)]);
     if (id !== loadId) return;
 
+    engine.load(buffers);
+    lanes.load(buffers, engine.duration, named);
     version = saved?.version === 'B' ? 'B' : 'A';
     versions = { [version]: new MixHistory(unpack(saved)) };
     if (saved?.other) versions[otherThan(version)] = new MixHistory(unpack(saved.other));
@@ -130,8 +140,6 @@ async function selectSong(next, { shared, note = '' } = {}) {
       }
       versions[version] = new MixHistory(unpack(shared));
     }
-    engine.load(buffers);
-    lanes.load(buffers, engine.duration, named);
     showMix();
     say(note);
   } catch (error) {
@@ -146,15 +154,22 @@ async function selectSong(next, { shared, note = '' } = {}) {
 }
 
 // Stored and shared mixes name their tracks, so they survive changes to the track order.
-const pack = ({ master, strips }) =>
-  ({ master, strips: Object.fromEntries(song.tracks.map((t, i) => [t.name, { ...strips[i] }])) });
-const unpack = saved =>
-  ({ master: saved?.master ?? 0, strips: song.tracks.map(t => cleanStrip(saved?.strips?.[t.name])) });
+const trackNames = () => song.tracks.map(t => t.name);
+const pack = ({ strips, ...rest }) =>
+  ({ ...rest, strips: Object.fromEntries(song.tracks.map((t, i) => [t.name, { ...strips[i] }])) });
+function unpack(saved) {
+  const sections = cleanSections(saved?.sections, trackNames(), engine.duration);
+  return {
+    master: saved?.master ?? 0,
+    strips: song.tracks.map(t => cleanStrip(saved?.strips?.[t.name])),
+    sections,
+    count: Math.round(clean(saved?.count, sections.length, [0, 1e6])),
+  };
+}
 
 /** Puts the current version on screen and in the engine. */
 function showMix() {
   mix = current().mix;
-  lanes.showMix(mix);
   applyMix();
   updateVersions();
 }
@@ -182,9 +197,18 @@ function updateVersions() {
 }
 
 function applyMix() {
-  engine.setMix(mix.strips, mix.master);
-  const anySolo = mix.strips.some(s => s.solo);
-  lanes.setGains(mix.strips.map(s => stripGain(s, anySolo)));
+  score = new Score(mix, trackNames(), engine.duration);
+  engine.setMix(score);
+  lanes.setMix(score);
+  showControls();
+}
+
+/** Puts the controls as they are at this moment of the song. */
+function showControls() {
+  const state = score?.at(engine.position);
+  if (!state || state === shown) return;
+  shown = state;
+  lanes.showControls(state);
 }
 
 /** Without a chosen section, the loop is the whole song. */
@@ -204,6 +228,8 @@ function showTempo() {
   $('#speed-value').textContent = ui.speed.ariaValueText = speedText();
   $('#pitch-value').textContent = ui.pitch.ariaValueText = pitchText();
 }
+
+const LONG_LINK = 4000; // characters
 
 const TEMPO_ERROR = 'Could not load the speed and pitch effect. Check the connection and try again.';
 
@@ -287,7 +313,7 @@ async function exportMix() {
   say('Exporting…');
   let message = '';
   try {
-    const blob = encodeWav(await engine.render(mix.strips, mix.master));
+    const blob = encodeWav(await engine.render(score));
     const href = URL.createObjectURL(blob);
     const download = `${title.replace(/[\\/:*?"<>|]/g, '_')}.wav`;
     Object.assign(document.createElement('a'), { href, download }).click();
@@ -318,7 +344,9 @@ async function shareMix() {
   url.hash = toHash(song, mix);
   try {
     await navigator.clipboard.writeText(url.href);
-    say('Link copied. It opens this song with your current mix.');
+    say(url.href.length > LONG_LINK
+      ? `Link copied. It is ${url.href.length} characters long, because of the changes in the mix. Some apps cut off long links.`
+      : 'Link copied. It opens this song with your current mix.');
   } catch {
     prompt('Copy this link to share your mix:', url.href);
   }
@@ -372,6 +400,7 @@ function frame() {
   const position = engine.position;
   const time = `${clock(position)} / ${clock(engine.duration)}`;
   lanes.setPosition(position, engine.duration, time, engine.playing);
+  showControls();
   ui.time.textContent = time;
   ui.play.textContent = engine.playing ? 'Pause' : 'Play';
   lanes.setLevels(meterLevel(engine.masterPeak), engine.channels.map(c => meterLevel(c.peak)));
@@ -400,7 +429,7 @@ async function main() {
   ui.share.addEventListener('click', shareMix);
   onDrop(importDrop);
   ui.reset.addEventListener('click', () => {
-    current().replace({ master: 0, strips: song.tracks.map(defaultStrip) });
+    current().replace({ master: 0, strips: song.tracks.map(defaultStrip), sections: [], count: 0 });
     showMix();
     clearLink();
     save();
@@ -414,7 +443,7 @@ async function main() {
     clearTimeout(saveTimer);
     loadId++;
     engine.unload();
-    song = mix = null;
+    song = mix = score = null;
     versions = {};
     lanes.open(null);
     setLoop(null, false);
