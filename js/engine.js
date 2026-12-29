@@ -6,6 +6,19 @@ export const defaultStrip = () => ({
   mute: false, solo: false, hpf: false,
 });
 
+// The ranges of the controls in index.html.
+const LIMITS = {
+  high: [-20, 20], mid: [-20, 20], midFreq: [100, 10000], low: [-20, 20], pan: [-1, 1], fader: [FLOOR_DB, 6],
+};
+
+/** A number within its limits, or the default when it is not a number. */
+export const clean = (value, initial, [min, max]) =>
+  (Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : initial);
+
+/** A complete, valid strip from stored or shared settings, which may lack keys or hold bad values. */
+export const cleanStrip = saved => Object.fromEntries(Object.entries(defaultStrip()).map(([key, initial]) =>
+  [key, typeof initial === 'boolean' ? saved?.[key] === true : clean(saved?.[key], initial, LIMITS[key])]));
+
 const RAMP = 0.015; // time constant that avoids zipper noise and clicks
 const ramp = (param, value, ctx) => {
   if (ctx instanceof OfflineAudioContext) param.value = value; // a render starts at its final settings
