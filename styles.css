@@ -30,6 +30,8 @@ wave-form canvas { display: block; width: 100%; height: 100%; }
 .channel h3 { margin: 0; font-size: 13px; width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 rotary-knob { display: flex; flex-direction: column; align-items: center; font-size: 10px; --cap: #d7d9dd; }
 rotary-knob.blue { --cap: #5b9dff; }
+rotary-knob.violet { --cap: #b48cff; }
+.pair { display: flex; gap: 4px; }
 rotary-knob.red { --cap: #ff6b6b; }
 .dial { width: 38px; height: 38px; border-radius: 50%; background: #0f1012; border: 3px solid var(--cap); position: relative; touch-action: none; cursor: ns-resize; rotate: var(--angle); }
 .dial::after { content: ""; position: absolute; left: calc(50% - 1.5px); top: 2px; width: 3px; height: 12px; background: var(--cap); }

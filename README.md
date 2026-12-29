@@ -34,6 +34,11 @@ For Creative Commons songs, add a `credit` object; the player shows it under the
 Drag across the waveform to choose a section and repeat it; **Loop** turns the repeat on or off.
 The waveform shows the stems you can hear, so soloing a stem shows where it plays.
 
+## Effects
+
+**COMP** evens out the loud and quiet parts of a stem. **REVERB** sends the stem to a shared room reverb.
+Both are off at 0 %. An export with reverb is 2 seconds longer, so that the last echoes fade out.
+
 ## Undo and compare
 
 **Undo** and **Redo** (Ctrl+Z, Ctrl+Y) cover every mix change, including **Reset mix**, until the song is closed.
