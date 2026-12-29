@@ -52,6 +52,7 @@ rotary-knob.red { --cap: #ff6b6b; }
 #section-list button:first-child:not(:last-child) { border-radius: 6px 0 0 6px; }
 #section-list button + button { border-radius: 0 6px 6px 0; margin-left: -1px; }
 #section-list [aria-pressed="true"] { background: #23704e; }
+body.dropping::after { content: "Drop the track files to add a song"; position: fixed; inset: 12px; z-index: 1; display: grid; place-items: center; font-size: 22px; background: #16181be6; border: 3px dashed var(--accent); border-radius: 12px; pointer-events: none; }
 #tempo { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 10px; }
 #tempo label { display: flex; align-items: center; gap: 8px; }
 #tempo input { width: 160px; accent-color: var(--accent); }

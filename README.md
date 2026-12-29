@@ -23,7 +23,7 @@ The site runs from a subpath (`/mixer/`), so keep URLs relative: `js/app.js`, no
 
 ## Add songs
 
-In the browser: **Add song…** and select all the track files. They are stored in IndexedDB on that device.
+In the browser: **Add song…** and select all the track files, or drop the files or their folder on the page. They are stored in IndexedDB on that device.
 
 On the server: put files under `audio/<song>/` and add an entry to `songs.json`.
 Tracks are cached by URL, so give a changed file a new URL (for example `bass.mp3?v=2`).
@@ -96,6 +96,7 @@ The stems in `audio/a-spatial-voyage-from-a-to-b/` are the original files, renam
 | js/meter-worklet.js | AudioWorklet peak meter |
 | js/waveform.js | `<wave-form>` custom element: seek bar and loop selection |
 | js/vendor/ | Signalsmith Stretch, for speed and pitch |
+| js/drop.js | Files and folders dropped on the page |
 | js/history.js | Undo steps of a mix version |
 | js/share.js | Mixes in links |
 | js/wav.js | WAV file encoder |

@@ -1,5 +1,6 @@
 import './knob.js';
 import { powerOf } from './waveform.js';
+import { onDrop } from './drop.js';
 import { MixHistory } from './history.js';
 import { fromHash, hasMix, toHash } from './share.js';
 import { Engine, FLOOR_DB, cleanStrip, defaultStrip, stripGain } from './engine.js';
@@ -335,9 +336,10 @@ function flushSave() {
   mixes.put(song.id, { ...pack(mix), version, other: other && pack(other.mix) }).catch(console.warn);
 }
 
-async function importSong(files) {
+async function importSong(files, suggestion = 'My song') {
   if (!files.length) return;
-  const title = prompt('Song title', 'My song')?.trim();
+  const count = files.length === 1 ? '1 track' : `${files.length} tracks`;
+  const title = prompt(`Title of the song with ${files.length === 1 ? 'this' : 'these'} ${count}`, suggestion)?.trim();
   if (!title) return;
   const names = new Map();
   const tracks = [...files].map(file => {
@@ -383,6 +385,17 @@ async function exportMix() {
   exporting = false;
   if (id === loadId) say(message); // otherwise another song is reporting its progress
   updateControls();
+}
+
+async function importDrop(drop) {
+  try {
+    const { files, folder } = await drop;
+    if (files.length) await importSong(files, folder || undefined);
+    else say('There are no audio files in what you dropped.');
+  } catch (error) {
+    console.error(error);
+    say(`Could not read what you dropped: ${error.message}`);
+  }
 }
 
 async function shareMix() {
@@ -476,6 +489,7 @@ async function main() {
   });
   ui.export.addEventListener('click', exportMix);
   ui.share.addEventListener('click', shareMix);
+  onDrop(importDrop);
   ui.reset.addEventListener('click', () => {
     current().replace({ master: 0, strips: song.tracks.map(defaultStrip) });
     showMix();
