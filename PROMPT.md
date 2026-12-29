@@ -1,7 +1,7 @@
 # Web Audio Mixer: the full prompt
 
 Part 1 is a single prompt that describes the whole app as it is now. Paste it into an AI coding tool to rebuild
-the app or to give it the background for further work. Part 2 lists the original requests, word for word.
+the app or to give it the background for further work. Part 2 lists the requests that shaped it, word for word.
 
 ---
 
@@ -17,82 +17,141 @@ Build a multitrack audio mixer that runs entirely in the browser.
 - Dark theme with a green accent. Works on desktop and phones, and with the keyboard and screen readers.
 - Keep the code small and readable, with one file per concern.
 
+### Page
+
+- A side panel with the songs, and a main area. On phones, the side panel is above the main area.
+- The main area has, from top to bottom:
+  - Play/Pause, Stop, Loop, the time (`00:00.0 / 00:00.0`), Undo, Redo, A/B, Export WAV, Share mix, Reset mix, and
+    Remove song for imported songs.
+  - Fold all, the choice of how much the tracks show, and the slider that scrolls them.
+  - The full mix, and one row per track.
+  - Speed and Pitch, a line for messages, the credit of the song, and short instructions.
+- The playback and mix controls are disabled until the song is loaded.
+
 ### Songs
 
-- `songs.json` lists the songs of the site: id, title, tracks (name and URL), optional credit, optional sections.
-- Show the credit and license link for Creative Commons songs.
+- `songs.json` lists the songs of the site. `credit`, `sections` and the `track` of a section are optional:
+
+      { "songs": [ {
+        "id": "my-song", "title": "My Song",
+        "credit": { "artist": "…", "url": "…", "license": "CC BY 3.0", "licenseUrl": "…" },
+        "sections": [ { "name": "Solo", "track": "Lead Guitar", "start": 60, "end": 75.5 } ],
+        "tracks": [ { "name": "Lead Guitar", "url": "audio/my-song/lead-guitar.mp3" } ]
+      } ] }
+
+- Include two short original demo songs, made by a script, and two Creative Commons songs with 6 and 7 tracks.
+- Show the credit of Creative Commons songs, with links to the song and the license.
+- The side panel lists all songs and highlights the open one. For each it shows the number of tracks, and how many are
+  downloaded or that the song is on this device. The first song opens with the page.
 - People can add their own songs with an **Add song** button, or by dropping files or a folder anywhere on the page.
-  - Read subfolders, ignore files that are not audio, and sort by name.
-  - Suggest the folder name as the title, and show the number of tracks so that a wrong drop can be cancelled.
-- Store imported songs in IndexedDB, and downloaded tracks in Cache Storage. Imported songs can be removed.
-- Decode two tracks at a time to limit memory use. Show progress and clear error messages.
+  - For a drop: show an overlay while files are over the page, read subfolders, ignore hidden files and files that are
+    not audio, and sort by name with numbers in order (2 before 10).
+  - Ask for a title. Suggest the folder name, and show the number of tracks so that a wrong drop can be cancelled.
+  - Name the tracks after the files, without the extension and with spaces for underscores. Number equal names.
+- Store imported songs in IndexedDB, and ask the browser not to clear them. **Remove song** asks for confirmation, and
+  also deletes the saved mix, sections and folded waveforms of the song.
+- Keep downloaded tracks in Cache Storage by their URL, so a changed file needs a new URL. **Clear downloaded tracks** deletes them, and the panel shows the storage used.
+- Download the tracks of a song at the same time, but decode two at a time to limit memory use.
+- Show progress and clear error messages. Opening another song cancels the one that is loading.
 
 ### Mixer
 
-- One horizontal row per track, with the controls to the left of the waveform.
-  - Always visible: the fader with its meter, SOLO and MUTE. A **MORE** button opens the rest in a row below,
-    and turns green when one of those controls is in use.
+- One horizontal row per track, with the controls to the left of the waveform. In narrow windows they are above it.
+  - Always visible: the fader with its meter and level in dB, SOLO and MUTE. A **MORE** button opens the rest in a row
+    below, and turns green when one of those controls is in use.
   - The full mix is the first row, and has only the master fader and its meter.
 - The controls of a track:
   - EQ: HIGH (10 kHz shelf), MID (100 Hz to 10 kHz, with a FREQ knob) and LOW (90 Hz shelf), each ±20 dB.
   - COMP and REVERB knobs, 0 to 100%, off by default.
-  - PAN, an 80 Hz high-pass filter (HPF), SOLO, MUTE, a fader (-60 to +6 dB) and a peak meter.
-- A safety limiter on the output.
-- Knobs: drag up or down, Shift for fine control, mouse wheel, arrow keys, double-click to reset.
-- The compressor is a one-knob control. A compressor delays the sound slightly, so put one in every channel
-  to keep the stems in sync, and compensate for the level it adds.
+  - PAN, an 80 Hz high-pass filter (HPF), SOLO, MUTE, a fader and a peak meter.
+- Faders go from -60 dB, which is silent and shown as -∞, to +6 dB in steps of 0.5. Double-click sets 0 dB.
+- Several tracks can be soloed at once. MUTE wins over SOLO.
+- Knobs: drag up or down, Shift for fine control, mouse wheel, arrow keys. Double-click or Home resets. The value is in
+  the tooltip. FREQ is logarithmic.
+- Signal path: high-pass filter, low, mid, high, pan, compressor, fader, master fader, limiter. The reverb is fed after
+  the fader, so mutes, solos and the fader also apply to it.
+- The compressor is a one-knob control: more means a lower threshold (down to -30 dB) and a higher ratio (up to 4:1).
+  A compressor delays the sound slightly, so put one in every channel to keep the stems in sync, and compensate for the
+  level it adds.
 - The reverb is one shared synthetic room of 2 seconds that is identical every time, so exports match playback.
-- Save the mix of each song on the device automatically.
+  Keep the bass out of it.
+- A safety limiter on the output, at -1 dB. Changes to the controls are smoothed, so that they do not click.
+- Meters run in an AudioWorklet, about 30 times a second.
+- Save the mix of each song on the device automatically: shortly after a change, and when the page closes.
+  Saved mixes name their tracks, so they survive a change in the order of the tracks.
 
 ### Playback
 
 - Play, pause, stop and a time display. All stems start at the same instant and stay sample-accurate.
-- **Loop**: repeat a selected part or the whole song. Pad shorter stems with silence so that they stay in sync.
-- **Speed** from 50 to 150% without changing the pitch, and **Pitch** of ±12 semitones without changing the speed.
+- Stop returns to the start of the song, or of the loop when it is on. So does the end of the song.
+- **Loop**: repeat a selected part or the whole song, exact to the sample. Pad shorter stems with silence so that they
+  stay in sync.
+  - Turning the loop on outside the part jumps to its start. Turning it off keeps the part selected.
+  - Playback that starts after the loop runs on to the end of the song.
+- **Speed** from 50 to 150% without changing the pitch, in steps of 5, and **Pitch** of ±12 semitones without changing
+  the speed. They apply when the slider is released, and a double-click resets them.
   - Play the stems at the chosen speed, and correct the pitch with a single shifter on the whole mix.
-  - Load the shifter when it is first used, and bypass it at 100% and 0 semitones.
+  - Load the shifter when it is first used, and bypass it at 100% and 0 semitones. If it cannot be loaded, say so and
+    go back to normal.
   - Account for its delay in the playhead and in exports, and make the EQ frequencies follow the speed.
-  - Speed, pitch and loops go back to normal when another song is opened.
+  - They are not part of the mix: they are not saved, shared or reset with it.
+- Speed, pitch and loops go back to normal when another song is opened.
 
 ### Waveforms and sections
 
 - Show a waveform of the full mix, and below it a separate waveform for every track, next to its controls.
-- The full mix always shows the whole song. The tracks show 10 seconds, or another length that people can choose,
-  and scroll from left to right by themselves: the playhead runs to the middle, and then the waveforms move under it.
+- The full mix always shows the whole song. The tracks show 5, 10, 20, 30 or 60 seconds or the whole song. The default is
+  10 seconds, and the choice is remembered.
+- The tracks scroll from left to right by themselves: the playhead runs to the middle, and then the waveforms move under
+  it.
   - A slider and Shift with the mouse wheel scroll by hand. Playback takes over again after 3 seconds.
   - Mark the part in view on the full mix. When the device asks for reduced motion, jump instead of scrolling.
 - Each waveform can be collapsed by clicking its name, and all of them with a **Fold all** button that becomes
-  **Unfold all**. Remember this per song.
+  **Unfold all**. Remember this per song. The controls of a folded track stay visible.
 - The full mix follows the faders, mutes and solos. The waveform of a silent track is dimmed.
-- Click any waveform to jump. Drag across it to select and loop a part, which is highlighted on all of them.
-  Double-click clears the selection.
-- The full mix and every track have their own named sections, shown as buttons above their waveform.
+- The part that has been played is green.
+- Click any waveform to jump, also while playing. Drag across it to select and loop a part of at least 0.1 seconds, which
+  is highlighted on all of them. Double-click clears the selection.
+- With the keyboard, the full mix is a slider: the arrow keys move 5 seconds, and Home and End go to the start and end.
+- The full mix and every track have their own named sections, shown as buttons above their waveform in the order of the
+  song. The button of the selected part is highlighted, and its tooltip shows the times.
   - Clicking a section loops that part of the song, with all tracks playing.
-  - **+ Section** names the selected part, on the full mix or on one track, and saves it on the device.
+  - **+ Section** asks for a name for the selected part, on the full mix or on one track, and saves it on the device.
+    It is disabled when nothing is selected, or when that row already has a section for the part.
   - People can remove the sections they added.
   - Sections for everyone are listed in `songs.json`, with an optional `track`.
 
 ### Working on a mix
 
-- **Undo** and **Redo** for every mix change, including **Reset mix**. One drag of a control is one step.
-- **A/B**: two saved versions of the mix that can be switched while playing. B starts as a copy of A.
+- **Undo** and **Redo** for every mix change, including **Reset mix**. One drag of a control is one step. Keep up to 100
+  steps for each version, until the song is closed.
+- **Reset mix** puts all controls of the current version back to their defaults.
+- **A/B**: two saved versions of the mix that can be switched while playing. B starts as a copy of A. Each has its own
+  undo steps, and the version last used opens with the song.
 - **Share mix**: copy a link that holds the mix after the `#`, so that no server is needed.
-  - Limit all values from a link to the range of the controls, because anyone can edit a link.
-  - Open a shared mix next to the visitor's own mix, as the other version, instead of replacing it.
+  - Include only the settings that differ from the defaults, to keep it short. If copying fails, show the link.
+  - Limit all values from a link to the range of the controls, because anyone can edit a link. Explain a damaged link.
+  - Open a shared mix next to the visitor's own mix, as the other version, instead of replacing it. Do not save it until
+    the visitor changes something. Then also remove the mix from the page address.
+  - A link that is pasted into the open page works too.
   - Links work for the songs of the site, not for imported songs.
 - **Export WAV**: render the mix as heard to a 16-bit stereo file, faster than real time, including mutes, solos,
   effects, speed and pitch. Add 2 seconds when reverb is used, so that it can fade out.
+  - Always export the whole song, also when a loop is on.
+  - Name the file after the song, with the speed and pitch if they are changed: `Night Drive (75%).wav`.
+  - The mixer stays usable during an export, and people can open another song.
 
 ### Keyboard shortcuts
 
-- Space plays or pauses, and L turns the loop on or off.
+- Space plays or pauses, unless a button or other control has the focus. L turns the loop on or off.
 - `[` and `]` set the start and end of the loop at the playhead.
-- Ctrl+Z undoes. Ctrl+Y or Ctrl+Shift+Z redoes.
+- Ctrl+Z undoes. Ctrl+Y or Ctrl+Shift+Z redoes. On a Mac, Cmd works too.
 
 ### App
 
 - Installable on phones and computers, with a manifest and an icon of three faders.
-- Works offline, including songs that have been opened before.
+- Works offline, including speed and pitch, and songs that have been opened before.
+- When online, always load the newest version of the app, and use the stored one only when offline.
 
 ### Way of working
 
@@ -106,6 +165,7 @@ Build a multitrack audio mixer that runs entirely in the browser.
 ## Part 2: Original requests
 
 The mixer already existed when these began, with songs, channel strips, meters, saved mixes and offline use.
+Short replies and housekeeping, such as deleting branches, are left out.
 
 **1.**
 
@@ -138,3 +198,15 @@ The mixer already existed when these began, with songs, channel strips, meters, 
 **5.**
 
 > export the full prompt as a MD file
+
+**6.**
+
+> add a fold all button for the waveforms
+
+**7.**
+
+> put the track controls to the left of each track.  make each track control horizontal instead of vertical.  each trach control should have the major buttons of volume control for that track, plus the solo and mute buttons.  all the other controls can be viewed with an expander.  the full mix track uses the master control of just the volume.  make the track wave forms visuals automacically scrollable from left to right
+
+**8.**
+
+> cross check all functionality and make sure it is in the pmompt
