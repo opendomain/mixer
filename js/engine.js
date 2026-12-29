@@ -19,6 +19,9 @@ function meter(ctx, source, onPeak) {
   return node;
 }
 
+/** Linear gain of a strip, or 0 when its mute or another strip's solo silences it. */
+export const stripGain = (s, anySolo) => (s.mute || (anySolo && !s.solo) ? 0 : dbToGain(s.fader));
+
 /** Master fader and output, shared by live playback and rendering. */
 function masterBus(ctx) {
   const master = new GainNode(ctx);
@@ -58,8 +61,16 @@ class Channel {
     ramp(this.mid.frequency, s.midFreq, ctx);
     ramp(this.high.gain, s.high, ctx);
     ramp(this.panner.pan, s.pan, ctx);
-    const audible = !s.mute && (!anySolo || s.solo);
-    ramp(this.gain.gain, audible ? dbToGain(s.fader) : 0, ctx);
+    ramp(this.gain.gain, stripGain(s, anySolo), ctx);
+  }
+
+  /** Adds silence at the end, so that a loop is equally long in every stem. */
+  padTo(length) {
+    const { buffer } = this;
+    if (buffer.length >= length) return;
+    const { numberOfChannels, sampleRate } = buffer;
+    this.buffer = new AudioBuffer({ length, numberOfChannels, sampleRate });
+    for (let c = 0; c < numberOfChannels; c++) this.buffer.copyToChannel(buffer.getChannelData(c), c);
   }
 
   dispose() {
@@ -76,6 +87,8 @@ export class Engine {
   #sources = [];
   #startedAt = 0;
   #offset = 0;
+  #loop = null;   // { start, end } in seconds
+  #wraps = false; // whether the current playback repeats the loop
 
   static async create() {
     const ctx = new AudioContext({ latencyHint: 'interactive' });
@@ -92,7 +105,10 @@ export class Engine {
   get position() {
     if (!this.playing) return this.#offset;
     const elapsed = Math.max(0, this.ctx.currentTime - this.#startedAt);
-    return Math.min(this.duration, this.#offset + elapsed);
+    const position = this.#offset + elapsed;
+    if (!this.#wraps) return Math.min(this.duration, position);
+    const { start, end } = this.#loop;
+    return position < end ? position : start + (position - start) % (end - start);
   }
 
   load(buffers) {
@@ -106,6 +122,8 @@ export class Engine {
     this.channels.forEach(c => c.dispose());
     this.channels = [];
     this.duration = 0;
+    this.#loop = null;
+    this.#offset = 0;
   }
 
   setMix(strips, masterDb) {
@@ -118,17 +136,23 @@ export class Engine {
     if (this.playing || !this.channels.length) return;
     await this.ctx.resume(); // browsers require a user gesture
     if (this.playing) return;
-    if (this.#offset >= this.duration) this.#offset = 0;
+    if (this.#offset >= this.duration) this.#offset = this.#loop?.start ?? 0;
+    const { start: loopStart, end: loopEnd } = this.#loop ?? {};
+    // Playback that starts after the loop runs on to the end of the song.
+    this.#wraps = this.#loop !== null && this.#offset < loopEnd;
+    const loops = c => this.#wraps && c.buffer.duration > loopStart;
+    const looped = this.channels.map(loops); // decided before padding changes the durations
+    this.channels.forEach((c, i) => looped[i] && c.padTo(Math.round(loopEnd * this.ctx.sampleRate)));
     // Schedule every track for the same instant: sample-accurate sync.
     this.#startedAt = this.ctx.currentTime + 0.05;
-    this.#sources = this.channels
-      .filter(c => this.#offset < c.buffer.duration)
-      .map(c => {
-        const source = new AudioBufferSourceNode(this.ctx, { buffer: c.buffer });
-        source.connect(c.input);
-        source.start(this.#startedAt, this.#offset);
-        return source;
-      });
+    this.#sources = this.channels.flatMap((c, i) => {
+      if (this.#offset >= c.buffer.duration) return [];
+      const options = looped[i] ? { loop: true, loopStart, loopEnd } : {};
+      const source = new AudioBufferSourceNode(this.ctx, { buffer: c.buffer, ...options });
+      source.connect(c.input);
+      source.start(this.#startedAt, this.#offset);
+      return [source];
+    });
     this.playing = true;
   }
 
@@ -142,7 +166,21 @@ export class Engine {
 
   stop() {
     this.pause();
-    this.#offset = 0;
+    this.#offset = this.#loop?.start ?? 0;
+  }
+
+  /** Repeats a section ({ start, end } in seconds), or plays normally when null. */
+  async setLoop(loop) {
+    const resume = this.playing;
+    this.pause();
+    // Whole samples: a loop point between two samples would be interpolated.
+    const { sampleRate } = this.ctx;
+    const snap = seconds => Math.round(Math.min(seconds, this.duration) * sampleRate) / sampleRate;
+    this.#loop = loop && { start: snap(loop.start), end: snap(loop.end) };
+    if (loop && (this.#offset < this.#loop.start || this.#offset >= this.#loop.end)) {
+      this.#offset = this.#loop.start;
+    }
+    if (resume) await this.play();
   }
 
   async seek(seconds) {

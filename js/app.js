@@ -1,12 +1,13 @@
 import './knob.js';
-import { Engine, FLOOR_DB, defaultStrip } from './engine.js';
+import { powerOf } from './waveform.js';
+import { Engine, FLOOR_DB, defaultStrip, stripGain } from './engine.js';
 import { encodeWav } from './wav.js';
 import { localSongs, mixes, trackData, cachedCount, clearTrackCache } from './store.js';
 
 const $ = selector => document.querySelector(selector);
 const ui = {
   songs: $('#songs'), channels: $('#channels'), status: $('#status'), credit: $('#credit'), cacheInfo: $('#cache-info'),
-  play: $('#play'), stop: $('#stop'), seek: $('#seek'), time: $('#time'),
+  play: $('#play'), stop: $('#stop'), loop: $('#loop'), wave: $('wave-form'), time: $('#time'),
   master: $('#master-fader'), masterMeter: $('#master-meter'),
   files: $('#files'), remove: $('#remove'), reset: $('#reset'), export: $('#export'), clear: $('#clear-cache'),
 };
@@ -18,7 +19,9 @@ let mix = null;   // { master, strips[] }
 let meters = [];
 let loadId = 0;   // lets a newer song selection cancel an older one
 let saveTimer;
-let seeking = false;
+let powers = [];     // per stem, for the waveform
+let section = null;  // chosen part of the song, { start, end } in seconds
+let looping = false;
 let exporting = false;
 
 const say = (text = '') => { ui.status.textContent = text; };
@@ -67,6 +70,7 @@ async function selectSong(next) {
   mix = null;
   meters = [];
   ui.channels.replaceChildren();
+  setLoop(null, false);
   updateControls();
   renderSongs();
 
@@ -95,6 +99,7 @@ async function selectSong(next) {
       strips: next.tracks.map(t => ({ ...defaultStrip(), ...saved?.strips?.[t.name] })),
     };
     engine.load(buffers);
+    powers = buffers.map(b => powerOf(b, engine.duration));
     renderMixer();
     applyMix();
     say();
@@ -150,7 +155,29 @@ function bindFader(input, output, value, onChange) {
   input.ondblclick = () => { input.value = 0; input.oninput(); };
 }
 
-const applyMix = () => engine.setMix(mix.strips, mix.master);
+function applyMix() {
+  engine.setMix(mix.strips, mix.master);
+  const anySolo = mix.strips.some(s => s.solo);
+  ui.wave.setStems(powers, mix.strips.map(s => stripGain(s, anySolo)));
+}
+
+/** Without a chosen section, the loop is the whole song. */
+function setLoop(nextSection, on) {
+  section = nextSection;
+  looping = on;
+  engine.setLoop(on ? section ?? { start: 0, end: engine.duration } : null);
+  ui.wave.setSection(section, looping);
+  ui.loop.setAttribute('aria-pressed', String(looping));
+  ui.loop.title = section ? `Repeat ${clock(section.start)} to ${clock(section.end)}` : 'Repeat the whole song';
+}
+
+/** Moves one end of the section to the playhead. The other end stays if it can, or is an end of the song. */
+function setLoopPoint(edge) {
+  const whole = { start: 0, end: engine.duration };
+  const point = { [edge]: engine.position };
+  const next = [{ ...whole, ...section, ...point }, { ...whole, ...point }].find(s => s.end - s.start >= 0.1);
+  if (next) setLoop(next, true);
+}
 
 function changed() {
   applyMix();
@@ -216,7 +243,7 @@ async function exportMix() {
 function updateControls() {
   const ready = Boolean(mix);
   ui.export.disabled = !ready || exporting;
-  for (const el of [ui.play, ui.stop, ui.seek, ui.reset, ui.master]) el.disabled = !ready;
+  for (const el of [ui.play, ui.stop, ui.loop, ui.reset, ui.master]) el.disabled = !ready;
   ui.remove.hidden = !song?.local;
   renderCredit(song?.credit);
 }
@@ -239,8 +266,9 @@ const meterLevel = peak => Math.max(FLOOR_DB, 20 * Math.log10(peak || 1e-6));
 function frame() {
   if (engine.playing && engine.position >= engine.duration) engine.stop();
   const position = engine.position;
-  if (!seeking) ui.seek.value = engine.duration ? position / engine.duration : 0;
-  ui.time.textContent = `${clock(position)} / ${clock(engine.duration)}`;
+  const time = `${clock(position)} / ${clock(engine.duration)}`;
+  ui.wave.setPosition(position, engine.duration, time);
+  ui.time.textContent = time;
   ui.play.textContent = engine.playing ? 'Pause' : 'Play';
   engine.channels.forEach((c, i) => { if (meters[i]) meters[i].value = meterLevel(c.peak); });
   ui.masterMeter.value = meterLevel(engine.masterPeak);
@@ -254,11 +282,9 @@ async function main() {
 
   ui.play.addEventListener('click', togglePlay);
   ui.stop.addEventListener('click', () => engine.stop());
-  ui.seek.addEventListener('input', () => { seeking = true; });
-  ui.seek.addEventListener('change', async () => {
-    await engine.seek(ui.seek.valueAsNumber * engine.duration);
-    seeking = false;
-  });
+  ui.loop.addEventListener('click', () => setLoop(section, !looping));
+  ui.wave.addEventListener('seek', e => engine.seek(e.detail));
+  ui.wave.addEventListener('section', e => setLoop(e.detail, Boolean(e.detail)));
   ui.files.addEventListener('change', async () => {
     await importSong(ui.files.files);
     ui.files.value = '';
@@ -279,6 +305,7 @@ async function main() {
     engine.unload();
     song = mix = null;
     ui.channels.replaceChildren();
+    setLoop(null, false);
     await Promise.all([localSongs.remove(id), mixes.remove(id)]);
     updateControls();
     await refreshLibrary();
@@ -288,9 +315,14 @@ async function main() {
     await renderSongs();
   });
   addEventListener('keydown', e => {
-    if (e.code !== 'Space' || !mix || e.target.closest('button, input, label, .dial')) return;
-    e.preventDefault();
-    togglePlay();
+    if (!mix || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'Space') {
+      if (e.target.closest('button, input, label, .dial')) return;
+      e.preventDefault();
+      togglePlay();
+    } else if (e.key === 'l' && !e.repeat) setLoop(section, !looping);
+    else if (e.key === '[') setLoopPoint('start');
+    else if (e.key === ']') setLoopPoint('end');
   });
   addEventListener('pagehide', flushSave);
 

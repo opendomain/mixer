@@ -22,12 +22,13 @@
     <header>
       <button id="play">Play</button>
       <button id="stop">Stop</button>
+      <button id="loop" aria-pressed="false">Loop</button>
       <output id="time">00:00.0 / 00:00.0</output>
-      <input id="seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="Position">
       <button id="export" title="Save this mix as a WAV file">Export WAV</button>
       <button id="reset">Reset mix</button>
       <button id="remove" hidden>Remove song</button>
     </header>
+    <wave-form aria-label="Position"></wave-form>
     <p id="status" role="status"></p>
     <p id="credit" class="hint" hidden></p>
 
@@ -43,6 +44,8 @@
       </section>
     </div>
     <p class="hint">Drag knobs up or down (Shift for fine control). Double-click resets. Space plays or pauses.</p>
+    <p class="hint">Click the waveform to jump, or drag across it to loop a section (double-click clears it).
+      L turns the loop on or off; [ and ] set its start and end at the playhead.</p>
   </main>
 
   <template id="channel-template">

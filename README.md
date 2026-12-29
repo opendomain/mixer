@@ -29,6 +29,11 @@ On the server: put files under `audio/<song>/` and add an entry to `songs.json`.
 Tracks are cached by URL, so give a changed file a new URL (for example `bass.mp3?v=2`).
 For Creative Commons songs, add a `credit` object; the player shows it under the controls.
 
+## Loop a section
+
+Drag across the waveform to choose a section and repeat it; **Loop** turns the repeat on or off.
+The waveform shows the stems you can hear, so soloing a stem shows where it plays.
+
 ## Export
 
 **Export WAV** saves the mix as you hear it, including mutes and solos, as a 16-bit stereo file.
@@ -51,6 +56,7 @@ The stems in `audio/a-spatial-voyage-from-a-to-b/` are the original files, renam
 |---|---|
 | js/engine.js | Web Audio graph and transport |
 | js/meter-worklet.js | AudioWorklet peak meter |
+| js/waveform.js | `<wave-form>` custom element: seek bar and loop selection |
 | js/wav.js | WAV file encoder |
 | js/store.js | Cache Storage and IndexedDB |
 | js/knob.js | `<rotary-knob>` custom element |
