@@ -9,11 +9,13 @@ const createButton = (textContent, title, onClick) => {
   button.addEventListener('click', onClick);
   return button;
 };
+const foldKey = ({ track }) => track ?? ''; // the full mix has no track
 const samePart = (a, b) => a.start === b.start && a.end === b.end;
 
 export class Lanes {
   #root;
   #template;
+  #foldAll;
   #on;
   #lanes = [];     // { track, el, fold, wave, list, add, buttons }; the first is the full mix, without a track
   #song = null;
@@ -23,10 +25,12 @@ export class Lanes {
   #selected = null; // { start, end }
 
   /** on: { seek(seconds), select(part or null), open(section), error(message) } */
-  constructor(root, template, on) {
+  constructor(root, template, foldAll, on) {
     this.#root = root;
     this.#template = template;
+    this.#foldAll = foldAll;
     this.#on = on;
+    foldAll.addEventListener('click', () => this.#fold(this.#allClosed ? [] : this.#lanes.map(foldKey)));
   }
 
   /** Shows the lanes of a song before its audio is loaded, or none. */
@@ -37,6 +41,7 @@ export class Lanes {
     this.#closed = song ? closedLanes.get(song.id) : new Set();
     this.#lanes = song ? [undefined, ...song.tracks.map(t => t.name)].map(track => this.#create(track)) : [];
     this.#root.replaceChildren(...this.#lanes.map(lane => lane.el));
+    this.#showFolds();
   }
 
   load(buffers, duration, own) {
@@ -72,7 +77,11 @@ export class Lanes {
     const name = track ?? 'Full mix';
     lane.fold.textContent = name;
     lane.fold.title = `Show or hide the waveform: ${name}`;
-    lane.fold.addEventListener('click', () => this.#toggle(lane));
+    lane.fold.addEventListener('click', () => {
+      const closed = new Set(this.#closed);
+      if (!closed.delete(foldKey(lane))) closed.add(foldKey(lane));
+      this.#fold(closed);
+    });
     lane.add.setAttribute('aria-label', `Name the selected part, in ${name}`);
     lane.add.addEventListener('click', () => this.#nameSection(lane));
     lane.list.setAttribute('aria-label', `Sections of ${name}`);
@@ -81,21 +90,28 @@ export class Lanes {
     lane.wave.setAttribute('aria-label', track === undefined ? 'Position' : `Waveform of ${name}`);
     lane.wave.addEventListener('seek', e => this.#on.seek(e.detail));
     lane.wave.addEventListener('section', e => this.#on.select(e.detail));
-    this.#showFold(lane);
     return lane;
   }
 
-  #toggle(lane) {
-    const key = lane.track ?? '';
-    if (!this.#closed.delete(key)) this.#closed.add(key);
-    closedLanes.put(this.#song.id, this.#closed);
-    this.#showFold(lane);
+  get #allClosed() {
+    return this.#lanes.every(lane => this.#closed.has(foldKey(lane)));
   }
 
-  #showFold({ track, el, fold }) {
-    const closed = this.#closed.has(track ?? '');
-    el.classList.toggle('closed', closed);
-    fold.setAttribute('aria-expanded', String(!closed));
+  /** Folds exactly these waveforms, and remembers it. */
+  #fold(keys) {
+    this.#closed = new Set(keys);
+    closedLanes.put(this.#song.id, this.#closed);
+    this.#showFolds();
+  }
+
+  #showFolds() {
+    for (const lane of this.#lanes) {
+      const closed = this.#closed.has(foldKey(lane));
+      lane.el.classList.toggle('closed', closed);
+      lane.fold.setAttribute('aria-expanded', String(!closed));
+    }
+    this.#foldAll.hidden = !this.#lanes.length;
+    this.#foldAll.textContent = this.#allClosed ? 'Unfold all' : 'Fold all';
   }
 
   /** Lists the sections in songs.json and those named on this device, in the order of the song. */

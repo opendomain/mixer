@@ -17,7 +17,7 @@ const ui = {
   files: $('#files'), remove: $('#remove'), reset: $('#reset'), export: $('#export'), share: $('#share'), clear: $('#clear-cache'),
 };
 
-const lanes = new Lanes($('#lanes'), $('#lane-template'), {
+const lanes = new Lanes($('#lanes'), $('#lane-template'), $('#fold-all'), {
   seek: seconds => engine.seek(seconds),
   select: part => setLoop(part, Boolean(part)),
   open: ({ start, end }) => { setLoop({ start, end }, true); engine.seek(start); },

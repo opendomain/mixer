@@ -40,7 +40,8 @@ with the songs that have been opened before.
 Drag across a waveform to choose a section and repeat it; **Loop** turns the repeat on or off.
 
 The first waveform is the full mix, and shows the stems you can hear. Below it, every track has its own,
-which is dimmed while the track is silent. Click a name to fold or unfold its waveform; this is remembered per song.
+which is dimmed while the track is silent. Click a name to fold or unfold its waveform,
+or use **Fold all**; this is remembered per song.
 
 The buttons above a waveform are its sections; click one to loop that part, with all tracks playing.
 **+ Section** names the part you have selected, on the full mix or on one track. Sections added that way are

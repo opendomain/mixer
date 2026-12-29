@@ -44,7 +44,8 @@ rotary-knob.red { --cap: #ff6b6b; }
 .level input { writing-mode: vertical-lr; direction: rtl; width: 28px; height: 100%; margin: 0; accent-color: var(--accent); }
 .level meter { width: 180px; height: 10px; rotate: -90deg; margin: 85px -85px; }
 .master { border-color: var(--accent); }
-#lanes { display: grid; gap: 6px; margin-top: 12px; }
+#fold-all { margin-top: 10px; font-size: 12px; padding: 2px 8px; }
+#lanes { display: grid; gap: 6px; margin-top: 6px; }
 .lane { display: grid; grid-template: auto 1fr / 140px minmax(0, 1fr); gap: 2px 10px; }
 .lane button { font-size: 12px; padding: 2px 8px; }
 .lane .fold { border-color: transparent; background: none; padding-inline: 2px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

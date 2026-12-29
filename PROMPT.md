@@ -53,7 +53,8 @@ Build a multitrack audio mixer that runs entirely in the browser.
 ### Waveforms and sections
 
 - Show a waveform of the full mix, and below it a separate waveform for every track.
-- Each waveform can be collapsed by clicking its name. Remember this per song.
+- Each waveform can be collapsed by clicking its name, and all of them with a **Fold all** button that becomes
+  **Unfold all**. Remember this per song.
 - The full mix follows the faders, mutes and solos. The waveform of a silent track is dimmed.
 - Click any waveform to jump. Drag across it to select and loop a part, which is highlighted on all of them.
   Double-click clears the selection.
