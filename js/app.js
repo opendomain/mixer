@@ -432,6 +432,8 @@ async function main() {
   ui.share.addEventListener('click', shareMix);
   onDrop(importDrop);
   ui.reset.addEventListener('click', () => {
+    if (!confirm(`Reset mix ${version} of "${song.title}"? All its controls go back to their defaults, `
+      + 'and its numbered sections are removed. You can undo this.')) return;
     current().replace({ master: 0, strips: song.tracks.map(defaultStrip), sections: [], count: 0 });
     showMix();
     clearLink();
@@ -441,7 +443,8 @@ async function main() {
   ui.redo.addEventListener('click', () => undoOrRedo('redo'));
   for (const button of ui.versions) button.addEventListener('click', () => setVersion(button.dataset.version));
   ui.remove.addEventListener('click', async () => {
-    if (!confirm(`Remove "${song.title}" from this device?`)) return;
+    if (!confirm(`Remove "${song.title}" from this device? Its tracks, mixes and sections are deleted. `
+      + 'This cannot be undone.')) return;
     const { id } = song;
     clearTimeout(saveTimer);
     loadId++;

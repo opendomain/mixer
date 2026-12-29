@@ -50,8 +50,8 @@ Build a multitrack audio mixer that runs entirely in the browser.
     not audio, and sort by name with numbers in order (2 before 10).
   - Ask for a title. Suggest the folder name, and show the number of tracks so that a wrong drop can be cancelled.
   - Name the tracks after the files, without the extension and with spaces for underscores. Number equal names.
-- Store imported songs in IndexedDB, and ask the browser not to clear them. **Remove song** asks for confirmation, and
-  also deletes the saved mix, sections and folded waveforms of the song.
+- Store imported songs in IndexedDB, and ask the browser not to clear them. **Remove song** asks for confirmation,
+  because it cannot be undone, and also deletes the saved mix, sections and folded waveforms of the song.
 - Keep downloaded tracks in Cache Storage by their URL, so a changed file needs a new URL. **Clear downloaded tracks** deletes them, and the panel shows the storage used.
 - Download the tracks of a song at the same time, but decode two at a time to limit memory use.
 - Show progress and clear error messages. Opening another song cancels the one that is loading.
@@ -145,7 +145,7 @@ Build a multitrack audio mixer that runs entirely in the browser.
 
 - **Undo** and **Redo** for every mix change, including **Reset mix**. One drag of a control is one step. Keep up to 100
   steps for each version, until the song is closed.
-- **Reset mix** puts all controls of the current version back to their defaults.
+- **Reset mix** asks for confirmation, and then puts all controls of the current version back to their defaults.
 - **A/B**: two saved versions of the mix that can be switched while playing. B starts as a copy of A. Each has its own
   undo steps, and the version last used opens with the song.
 - **Share mix**: copy a link that holds the mix after the `#`, so that no server is needed.
@@ -239,3 +239,7 @@ Short replies and housekeeping, such as deleting branches, are left out.
 **10.**
 
 > add instructions hover over everything that describes the functionality of the item
+
+**11.**
+
+> add confirmation for the reset mix and remove song buttons
