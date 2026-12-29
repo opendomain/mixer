@@ -1,25 +1,25 @@
-// <wave-form>: song overview. Click to seek, drag to choose a section, double-click to clear it.
+// <wave-form>: a song, or the part of it in view. Click to seek, drag to choose a section, double-click to clear it.
 // With role="img" it works the same for the mouse, but it is not a keyboard control.
 // Fires "seek" (detail: seconds) and "section" (detail: { start, end } or null).
 
-const BUCKETS = 1000;
-const SAMPLES_PER_BUCKET = 256; // enough for a drawing, and fast on long songs
+const SLICES = 50; // per second
+const SAMPLES_PER_SLICE = 64; // enough for a drawing, and fast on long songs
 const DRAG = 4; // pixels before a click becomes a drag
 const MIN_SECTION = 0.1; // seconds
 
 /** Average signal power of one stem in each time slice of the song. */
 export function powerOf(buffer, duration) {
-  const power = new Float32Array(BUCKETS);
-  const size = duration * buffer.sampleRate / BUCKETS;
-  const step = Math.max(1, Math.floor(size / SAMPLES_PER_BUCKET));
+  const power = new Float32Array(Math.ceil(duration * SLICES));
+  const size = buffer.sampleRate / SLICES;
+  const step = Math.max(1, Math.floor(size / SAMPLES_PER_SLICE));
   for (let c = 0; c < buffer.numberOfChannels; c++) {
     const samples = buffer.getChannelData(c);
-    for (let b = 0; b < BUCKETS; b++) {
-      const end = Math.min(samples.length, (b + 1) * size);
+    for (let s = 0; s < power.length; s++) {
+      const end = Math.min(samples.length, (s + 1) * size);
       let sum = 0;
       let count = 0;
-      for (let i = Math.floor(b * size); i < end; i += step, count++) sum += samples[i] ** 2;
-      if (count) power[b] += sum / count / buffer.numberOfChannels;
+      for (let i = Math.floor(s * size); i < end; i += step, count++) sum += samples[i] ** 2;
+      if (count) power[s] += sum / count / buffer.numberOfChannels;
     }
   }
   return power;
@@ -27,9 +27,12 @@ export function powerOf(buffer, duration) {
 
 class WaveForm extends HTMLElement {
   #canvas = document.createElement('canvas');
-  #levels = new Float32Array(BUCKETS); // 0..1
+  #levels = new Float32Array(0); // 0..1, per slice
   #duration = 0;
   #position = 0;
+  #view = null;    // the part to show, { start, length } in seconds, or null for the whole song
+  #marked = null;  // a part to outline, { start, length }
+  #startX = null;  // where the pointer went down
   #section = null;
   #dragged = null; // section being chosen
   #looping = false;
@@ -48,25 +51,25 @@ class WaveForm extends HTMLElement {
     this.accent = getComputedStyle(this).getPropertyValue('--accent').trim();
     new ResizeObserver(() => this.#redraw()).observe(this);
 
-    let startX = null;
     const timeAt = x => {
       const { left, width } = this.getBoundingClientRect();
-      return Math.min(1, Math.max(0, (x - left) / width)) * this.#duration;
+      const { start, length } = this.#shown;
+      return start + Math.min(1, Math.max(0, (x - left) / width)) * length;
     };
-    const finish = () => { startX = this.#dragged = null; this.#redraw(); };
+    const finish = () => { this.#startX = this.#dragged = null; this.#redraw(); };
     this.addEventListener('pointerdown', e => {
       if (e.button || !this.#duration) return;
-      startX = e.clientX;
+      this.#startX = e.clientX;
       this.setPointerCapture(e.pointerId);
     });
     this.addEventListener('pointermove', e => {
-      if (startX === null || (!this.#dragged && Math.abs(e.clientX - startX) < DRAG)) return;
-      const [start, end] = [timeAt(startX), timeAt(e.clientX)].sort((a, b) => a - b);
+      if (this.#startX === null || (!this.#dragged && Math.abs(e.clientX - this.#startX) < DRAG)) return;
+      const [start, end] = [timeAt(this.#startX), timeAt(e.clientX)].sort((a, b) => a - b);
       this.#dragged = { start, end };
       this.#redraw();
     });
     this.addEventListener('pointerup', e => {
-      if (startX === null) return;
+      if (this.#startX === null) return;
       const section = this.#dragged;
       finish();
       if (section?.end - section?.start >= MIN_SECTION) this.#fire('section', section);
@@ -86,15 +89,24 @@ class WaveForm extends HTMLElement {
     });
   }
 
+  /** True while the pointer is down, when the view must not move. */
+  get held() {
+    return this.#startX !== null;
+  }
+
+  get #shown() {
+    return this.#view ?? { start: 0, length: this.#duration };
+  }
+
   /** Shows the stems as they sound together: gains are linear, one per stem. */
   setStems(powers, gains) {
-    let max = 0;
-    for (let b = 0; b < BUCKETS; b++) {
-      const power = powers.reduce((sum, p, i) => sum + p[b] * gains[i] ** 2, 0);
-      this.#levels[b] = Math.sqrt(power);
-      max = Math.max(max, this.#levels[b]);
-    }
-    if (max) this.#levels.forEach((level, b) => { this.#levels[b] = level / max; });
+    const levels = new Float32Array(powers[0].length);
+    powers.forEach((power, i) => {
+      const gain = gains[i] ** 2;
+      for (let s = 0; s < levels.length; s++) levels[s] += power[s] * gain;
+    });
+    const max = Math.sqrt(levels.reduce((a, b) => Math.max(a, b), 0)) || 1;
+    this.#levels = levels.map(power => Math.sqrt(power) / max);
     this.#redraw();
   }
 
@@ -102,6 +114,12 @@ class WaveForm extends HTMLElement {
     this.#section = section;
     this.#looping = looping;
     this.#redraw();
+  }
+
+  /** Both are { start, length } in seconds, or null. The next setPosition() draws them. */
+  setView(view, marked = null) {
+    this.#view = view;
+    this.#marked = marked;
   }
 
   /** Called every frame; draws only when something visible changed. */
@@ -130,9 +148,13 @@ class WaveForm extends HTMLElement {
     const scale = devicePixelRatio;
     const width = Math.round(this.clientWidth * scale);
     const height = Math.round(this.clientHeight * scale);
-    const toX = seconds => (this.#duration ? Math.round(seconds / this.#duration * width) : 0);
-    const playhead = toX(this.#position);
-    const state = [width, height, playhead, this.#duration].join();
+    const { start, length } = this.#shown;
+    const perSecond = length ? width / length : 0; // pixels
+    const offset = Math.round(start * perSecond);
+    const toX = seconds => Math.round(seconds * perSecond) - offset;
+    const playhead = Math.round((this.#position - start) * perSecond);
+    const marked = this.#marked && [toX(this.#marked.start), Math.round(this.#marked.length * perSecond)];
+    const state = [width, height, playhead, this.#duration, offset, perSecond, marked].join();
     if (state === this.#drawn || !width) return;
     this.#drawn = state;
 
@@ -140,8 +162,12 @@ class WaveForm extends HTMLElement {
     if (this.#canvas.height !== height) this.#canvas.height = height;
     const g = this.#canvas.getContext('2d');
     g.clearRect(0, 0, width, height);
-    if (!this.#duration) return;
+    if (!length) return;
 
+    if (marked) {
+      g.fillStyle = '#ffffff1c';
+      g.fillRect(marked[0], 0, marked[1], height);
+    }
     const section = this.#dragged ?? this.#section;
     if (section) {
       const [x, end] = [toX(section.start), toX(section.end)];
@@ -153,13 +179,17 @@ class WaveForm extends HTMLElement {
       g.fillRect(end - scale, 0, scale, height);
     }
 
-    const pitch = 3 * scale; // a 2 px bar and a 1 px gap
-    for (let x = 0; x < width; x += pitch) {
-      const from = Math.floor(x / width * BUCKETS);
-      const to = Math.max(from + 1, Math.floor((x + pitch) / width * BUCKETS));
-      const bar = Math.max(scale, Math.max(...this.#levels.subarray(from, to)) * (height - 4 * scale));
+    // The bars belong to the song, not to the screen, so that they keep their shape while they scroll.
+    const pitch = Math.round(3 * scale); // a bar and a gap
+    const barWidth = pitch - Math.max(1, Math.round(scale));
+    const slices = pitch / perSecond * SLICES; // per bar
+    for (let bar = Math.floor(offset / pitch); bar * pitch < offset + width; bar++) {
+      const from = Math.floor(bar * slices);
+      const to = Math.max(from + 1, Math.floor((bar + 1) * slices));
+      const size = Math.max(scale, Math.max(0, ...this.#levels.subarray(from, to)) * (height - 4 * scale));
+      const x = bar * pitch - offset;
       g.fillStyle = x < playhead ? this.accent : '#6b737e';
-      g.fillRect(x, (height - bar) / 2, 2 * scale, bar);
+      g.fillRect(x, (height - size) / 2, barWidth, size);
     }
     g.fillStyle = '#fff';
     g.fillRect(Math.min(playhead, width - scale), 0, scale, height);

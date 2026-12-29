@@ -38,7 +38,20 @@
       <button id="reset">Reset mix</button>
       <button id="remove" hidden>Remove song</button>
     </header>
-    <button id="fold-all" title="Fold or unfold all waveforms" hidden>Fold all</button>
+    <div id="view" hidden>
+      <div>
+        <button id="fold-all" title="Fold or unfold all waveforms">Fold all</button>
+        <label>Tracks show <select id="zoom">
+          <option value="5">5 seconds</option>
+          <option value="10" selected>10 seconds</option>
+          <option value="20">20 seconds</option>
+          <option value="30">30 seconds</option>
+          <option value="60">1 minute</option>
+          <option value="Infinity">the whole song</option>
+        </select></label>
+      </div>
+      <input id="scroll" type="range" min="0" max="0" step="any" value="0" aria-label="Scroll the tracks" title="Scroll the tracks">
+    </div>
     <div id="lanes"></div>
     <div id="tempo">
       <label>Speed <input id="speed" type="range" min="50" max="150" step="5" value="100"> <output id="speed-value">100%</output></label>
@@ -47,56 +60,46 @@
     <p id="status" role="status"></p>
     <p id="credit" class="hint" hidden></p>
 
-    <div id="desk">
-      <div id="channels"></div>
-      <section class="channel master">
-        <h3>Master</h3>
-        <div class="level">
-          <input id="master-fader" type="range" min="-60" max="6" step="0.5" value="0" aria-label="Master level">
-          <meter id="master-meter" min="-60" max="0" low="-18" high="-6" optimum="-30" value="-60"></meter>
-        </div>
-        <output id="master-db">0.0 dB</output>
-      </section>
-    </div>
-    <p class="hint">Drag knobs up or down (Shift for fine control). Double-click resets. Space plays or pauses.</p>
+    <p class="hint">MORE opens the EQ, effects and pan of a track. Drag knobs up or down (Shift for fine control).
+      Double-click a knob or fader to reset it. Space plays or pauses.</p>
     <p class="hint">Click a waveform to jump, or drag across it to loop a section (double-click clears it).
+      The tracks scroll along with the music; the full mix shows the whole song, with the part in view marked.
       + Section names the selected part, on the full mix or on one track. Click a name to fold its waveform.
       L turns the loop on or off; [ and ] set its start and end at the playhead.</p>
   </main>
 
   <template id="lane-template">
     <section class="lane">
-      <button class="fold"></button>
-      <button class="add-section" title="Drag across a waveform to select a part, then name it here">+ Section</button>
+      <div class="strip">
+        <div>
+          <button class="fold"></button>
+          <button class="track-only" data-key="solo">SOLO</button>
+          <button class="track-only" data-key="mute">MUTE</button>
+          <button class="track-only expand" aria-expanded="false">MORE</button>
+        </div>
+        <div>
+          <div class="level">
+            <input type="range" min="-60" max="6" step="0.5" value="0">
+            <meter min="-60" max="0" low="-18" high="-6" optimum="-30" value="-60"></meter>
+          </div>
+          <output>0.0 dB</output>
+          <button class="add-section" title="Drag across a waveform to select a part, then name it here">+ Section</button>
+        </div>
+      </div>
       <div class="lane-body">
         <ul></ul>
         <wave-form></wave-form>
       </div>
-    </section>
-  </template>
-
-  <template id="channel-template">
-    <section class="channel">
-      <h3></h3>
-      <rotary-knob data-key="high" label="HIGH" min="-20" max="20" unit="dB"></rotary-knob>
-      <rotary-knob data-key="mid" label="MID" min="-20" max="20" unit="dB" class="blue"></rotary-knob>
-      <rotary-knob data-key="midFreq" label="FREQ" min="100" max="10000" default="1000" log unit="Hz" class="blue"></rotary-knob>
-      <rotary-knob data-key="low" label="LOW" min="-20" max="20" unit="dB"></rotary-knob>
-      <div class="pair">
+      <div class="track-only more" hidden>
+        <rotary-knob data-key="high" label="HIGH" min="-20" max="20" unit="dB"></rotary-knob>
+        <rotary-knob data-key="mid" label="MID" min="-20" max="20" unit="dB" class="blue"></rotary-knob>
+        <rotary-knob data-key="midFreq" label="FREQ" min="100" max="10000" default="1000" log unit="Hz" class="blue"></rotary-knob>
+        <rotary-knob data-key="low" label="LOW" min="-20" max="20" unit="dB"></rotary-knob>
         <rotary-knob data-key="comp" label="COMP" min="0" max="100" unit="%" class="violet"></rotary-knob>
         <rotary-knob data-key="reverb" label="REVERB" min="0" max="100" unit="%" class="violet"></rotary-knob>
-      </div>
-      <rotary-knob data-key="pan" label="PAN" min="-1" max="1" class="red"></rotary-knob>
-      <div class="switches">
+        <rotary-knob data-key="pan" label="PAN" min="-1" max="1" class="red"></rotary-knob>
         <button data-key="hpf" title="80 Hz high-pass filter">HPF</button>
-        <button data-key="solo">SOLO</button>
-        <button data-key="mute">MUTE</button>
       </div>
-      <div class="level">
-        <input type="range" min="-60" max="6" step="0.5" value="0">
-        <meter min="-60" max="0" low="-18" high="-6" optimum="-30" value="-60"></meter>
-      </div>
-      <output></output>
     </section>
   </template>
 </body>

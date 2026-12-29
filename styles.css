@@ -21,41 +21,45 @@ header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .versions button:first-child { border-radius: 6px 0 0 6px; }
 .versions button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
 #loop[aria-pressed="true"], .versions [aria-pressed="true"] { background: #23704e; }
-wave-form { display: block; height: 44px; background: #0f1012; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: pointer; touch-action: pan-y; }
-wave-form canvas { display: block; width: 100%; height: 100%; }
+wave-form { display: block; position: relative; background: #0f1012; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: pointer; touch-action: pan-y; }
+wave-form canvas { position: absolute; width: 100%; height: 100%; }
 #status { min-height: 1.4em; }
-#desk { display: flex; gap: 8px; align-items: flex-end; }
-#channels { display: flex; gap: 8px; overflow-x: auto; min-width: 0; }
-.channel { flex: 0 0 96px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
-.channel h3 { margin: 0; font-size: 13px; width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 rotary-knob { display: flex; flex-direction: column; align-items: center; font-size: 10px; --cap: #d7d9dd; }
 rotary-knob.blue { --cap: #5b9dff; }
 rotary-knob.violet { --cap: #b48cff; }
-.pair { display: flex; gap: 4px; }
 rotary-knob.red { --cap: #ff6b6b; }
 .dial { width: 38px; height: 38px; border-radius: 50%; background: #0f1012; border: 3px solid var(--cap); position: relative; touch-action: none; cursor: ns-resize; rotate: var(--angle); }
 .dial::after { content: ""; position: absolute; left: calc(50% - 1.5px); top: 2px; width: 3px; height: 12px; background: var(--cap); }
-.switches { display: grid; gap: 4px; width: 100%; }
-.switches button { font-size: 11px; padding: 3px; }
 [data-key="hpf"][aria-pressed="true"] { background: #2f6fb3; }
 [data-key="solo"][aria-pressed="true"] { background: #b58900; }
 [data-key="mute"][aria-pressed="true"] { background: #b33a3a; }
-.level { display: flex; gap: 8px; height: 180px; }
-.level input { writing-mode: vertical-lr; direction: rtl; width: 28px; height: 100%; margin: 0; accent-color: var(--accent); }
-.level meter { width: 180px; height: 10px; rotate: -90deg; margin: 85px -85px; }
-.master { border-color: var(--accent); }
-#fold-all { margin-top: 10px; font-size: 12px; padding: 2px 8px; }
+#view, .lane { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 4px 10px; }
+#view[hidden], .more[hidden] { display: none; }
+#view { align-items: center; margin-top: 12px; font-size: 12px; }
+#view > div { display: flex; align-items: center; justify-content: space-between; }
+#view button, #view select { font: inherit; padding: 2px 8px; }
+#view select { color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+#scroll { width: 100%; margin: 0; accent-color: #9aa0a8; }
 #lanes { display: grid; gap: 6px; margin-top: 6px; }
-.lane { display: grid; grid-template: auto 1fr / 140px minmax(0, 1fr); gap: 2px 10px; }
-.lane button { font-size: 12px; padding: 2px 8px; }
-.lane .fold { border-color: transparent; background: none; padding-inline: 2px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mix wave-form { height: 72px; }
+.lane button { font-size: 11px; padding: 2px 7px; }
+.strip { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 5px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.mix .strip { border-color: var(--accent); }
+.strip > div { display: flex; align-items: center; gap: 5px; }
+.lane .fold { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; border-color: transparent; background: none; padding-inline: 2px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fold::before { content: "▾"; display: inline-block; width: 16px; }
 .fold[aria-expanded="false"]::before { content: "▸"; }
-.mix .fold { font-weight: 600; }
-.add-section { justify-self: start; align-self: start; margin-left: 18px; }
-.lane-body { grid-area: 1 / 2 / span 2; }
-.lane.closed > :not(.fold) { display: none; }
+.level { flex: 1; min-width: 0; display: grid; }
+.level input { width: 100%; height: 16px; margin: 0; accent-color: var(--accent); }
+.level meter { width: 100%; height: 8px; }
+.strip output { width: 54px; font-size: 12px; text-align: right; color: #9aa0a8; }
+.expand::after { content: " ▾"; }
+.expand[aria-expanded="true"]::after { content: " ▴"; }
+.expand.changed { border-color: var(--accent); color: var(--accent); }
+.more { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.lane-body { display: flex; flex-direction: column; }
+.lane-body wave-form { flex: 1 0 44px; }
+.mix wave-form { flex-basis: 72px; }
+.closed .lane-body, .closed .add-section { display: none; }
 .silent wave-form { opacity: .35; }
 .lane ul { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .lane li { display: flex; margin-bottom: 4px; }
@@ -67,9 +71,14 @@ body.dropping::after { content: "Drop the track files to add a song"; position: 
 #tempo label { display: flex; align-items: center; gap: 8px; }
 #tempo input { width: 160px; accent-color: var(--accent); }
 #tempo output { min-width: 95px; color: #9aa0a8; }
+@media (min-width: 901px) {
+  .closed .strip { grid-column: 1 / -1; flex-direction: row; justify-content: start; gap: 16px; }
+  .closed .strip > div { flex: 0 1 288px; }
+}
+@media (max-width: 900px) {
+  #view, .lane { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 640px) {
   body { grid-template-columns: minmax(0, 1fr); }
   aside { border-right: 0; border-bottom: 1px solid var(--line); }
-  .lane { grid-template: auto auto / minmax(0, 1fr) auto; }
-  .lane-body { grid-area: 2 / 1 / auto / span 2; }
 }

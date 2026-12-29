@@ -29,11 +29,15 @@ Build a multitrack audio mixer that runs entirely in the browser.
 
 ### Mixer
 
-- One channel strip per track:
+- One horizontal row per track, with the controls to the left of the waveform.
+  - Always visible: the fader with its meter, SOLO and MUTE. A **MORE** button opens the rest in a row below,
+    and turns green when one of those controls is in use.
+  - The full mix is the first row, and has only the master fader and its meter.
+- The controls of a track:
   - EQ: HIGH (10 kHz shelf), MID (100 Hz to 10 kHz, with a FREQ knob) and LOW (90 Hz shelf), each ±20 dB.
   - COMP and REVERB knobs, 0 to 100%, off by default.
   - PAN, an 80 Hz high-pass filter (HPF), SOLO, MUTE, a fader (-60 to +6 dB) and a peak meter.
-- A master fader with a meter, and a safety limiter on the output.
+- A safety limiter on the output.
 - Knobs: drag up or down, Shift for fine control, mouse wheel, arrow keys, double-click to reset.
 - The compressor is a one-knob control. A compressor delays the sound slightly, so put one in every channel
   to keep the stems in sync, and compensate for the level it adds.
@@ -52,7 +56,11 @@ Build a multitrack audio mixer that runs entirely in the browser.
 
 ### Waveforms and sections
 
-- Show a waveform of the full mix, and below it a separate waveform for every track.
+- Show a waveform of the full mix, and below it a separate waveform for every track, next to its controls.
+- The full mix always shows the whole song. The tracks show 10 seconds, or another length that people can choose,
+  and scroll from left to right by themselves: the playhead runs to the middle, and then the waveforms move under it.
+  - A slider and Shift with the mouse wheel scroll by hand. Playback takes over again after 3 seconds.
+  - Mark the part in view on the full mix. When the device asks for reduced motion, jump instead of scrolling.
 - Each waveform can be collapsed by clicking its name, and all of them with a **Fold all** button that becomes
   **Unfold all**. Remember this per song.
 - The full mix follows the faders, mutes and solos. The waveform of a silent track is dimmed.

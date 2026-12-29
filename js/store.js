@@ -49,30 +49,35 @@ export const ownSections = {
   remove: id => mixes.remove(sectionsKey(id)),
 };
 
-/** Names of the waveforms that are folded, per song. In localStorage, to have them before the song is drawn. */
+// Preferences are in localStorage, to have them before the song is drawn. Without it, they are just not remembered.
+const readPreference = key => {
+  try {
+    return JSON.parse(localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+};
+const writePreference = (key, value) => {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch (error) {
+    console.warn(error);
+  }
+};
+
+/** Names of the waveforms that are folded, per song. */
 const closedKey = id => `mixer-closed:${id}`;
 export const closedLanes = {
-  get(id) {
-    try {
-      return new Set(JSON.parse(localStorage.getItem(closedKey(id)) ?? '[]'));
-    } catch {
-      return new Set();
-    }
-  },
-  put(id, names) {
-    try {
-      localStorage.setItem(closedKey(id), JSON.stringify([...names]));
-    } catch (error) {
-      console.warn(error); // only a convenience
-    }
-  },
-  remove(id) {
-    try {
-      localStorage.removeItem(closedKey(id));
-    } catch (error) {
-      console.warn(error);
-    }
-  },
+  get: id => new Set(readPreference(closedKey(id))),
+  put: (id, names) => writePreference(closedKey(id), [...names]),
+  remove: id => writePreference(closedKey(id), null),
+};
+
+/** How much of the tracks to show, as chosen in the page. */
+export const zoomLevel = {
+  get: () => readPreference('mixer-zoom'),
+  put: value => writePreference('mixer-zoom', value),
 };
 
 /** Returns the encoded bytes of a track, from the cache when possible. */

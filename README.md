@@ -35,13 +35,20 @@ The mixer can be installed: use the install button in the address bar of Chrome 
 in the share menu on an iPhone or iPad, or **Install app** in the menu of Chrome on Android. It works offline,
 with the songs that have been opened before.
 
+## Tracks
+
+Every track is a row, with its volume, **SOLO** and **MUTE** to the left of its waveform. **MORE** opens the EQ, effects,
+pan and high-pass filter; it turns green when one of them is in use. The first row is the full mix, with the master volume.
+
+The waveform of the full mix always shows the whole song, with the stems you can hear. Those of the tracks show a part
+of it, 10 seconds unless you choose otherwise, and scroll along with the music. To look elsewhere, use the slider above
+them, or Shift and the mouse wheel. The part in view is marked on the full mix. Silent tracks are dimmed.
+
+Click a name to fold or unfold its waveform, or use **Fold all**; this is remembered per song.
+
 ## Loop a section
 
 Drag across a waveform to choose a section and repeat it; **Loop** turns the repeat on or off.
-
-The first waveform is the full mix, and shows the stems you can hear. Below it, every track has its own,
-which is dimmed while the track is silent. Click a name to fold or unfold its waveform,
-or use **Fold all**; this is remembered per song.
 
 The buttons above a waveform are its sections; click one to loop that part, with all tracks playing.
 **+ Section** names the part you have selected, on the full mix or on one track. Sections added that way are
@@ -105,14 +112,15 @@ The stems in `audio/a-spatial-voyage-from-a-to-b/` are the original files, renam
 |---|---|
 | js/engine.js | Web Audio graph and transport |
 | js/meter-worklet.js | AudioWorklet peak meter |
-| js/lanes.js | The waveforms and sections of the full mix and the tracks |
-| js/waveform.js | `<wave-form>` custom element: seek bar and loop selection |
+| js/lanes.js | The rows of the full mix and the tracks: waveforms, scrolling and sections |
+| js/strip.js | The controls in a row |
+| js/waveform.js | `<wave-form>` custom element: drawing, seeking and loop selection |
 | js/vendor/ | Signalsmith Stretch, for speed and pitch |
 | js/drop.js | Files and folders dropped on the page |
 | js/history.js | Undo steps of a mix version |
 | js/share.js | Mixes in links |
 | js/wav.js | WAV file encoder |
-| js/store.js | Cache Storage and IndexedDB |
+| js/store.js | Cache Storage, IndexedDB and preferences |
 | js/knob.js | `<rotary-knob>` custom element |
 | js/app.js | UI |
 | manifest.webmanifest, icons/ | Name and icons of the installed app |

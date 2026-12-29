@@ -9,15 +9,20 @@ import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, cl
 
 const $ = selector => document.querySelector(selector);
 const ui = {
-  songs: $('#songs'), channels: $('#channels'), status: $('#status'), credit: $('#credit'), cacheInfo: $('#cache-info'),
+  songs: $('#songs'), status: $('#status'), credit: $('#credit'), cacheInfo: $('#cache-info'),
   play: $('#play'), stop: $('#stop'), loop: $('#loop'), time: $('#time'),
-  master: $('#master-fader'), masterMeter: $('#master-meter'),
   speed: $('#speed'), pitch: $('#pitch'),
   undo: $('#undo'), redo: $('#redo'), versions: document.querySelectorAll('[data-version]'),
   files: $('#files'), remove: $('#remove'), reset: $('#reset'), export: $('#export'), share: $('#share'), clear: $('#clear-cache'),
 };
 
-const lanes = new Lanes($('#lanes'), $('#lane-template'), $('#fold-all'), {
+const view = { bar: $('#view'), foldAll: $('#fold-all'), zoom: $('#zoom'), scroll: $('#scroll') };
+const lanes = new Lanes($('#lanes'), $('#lane-template'), view, {
+  change(track, control, value) {
+    if (track === null) mix.master = value;
+    else mix.strips[track][control] = value;
+    changed(typeof value === 'number' ? `${track} ${control}` : undefined); // one drag is one step to undo
+  },
   seek: seconds => engine.seek(seconds),
   select: part => setLoop(part, Boolean(part)),
   open: ({ start, end }) => { setLoop({ start, end }, true); engine.seek(start); },
@@ -30,7 +35,6 @@ let song = null;
 let mix = null;   // { master, strips[] } of the version on screen
 let versions = {}; // MixHistory of A and, once used, B
 let version = 'A';
-let meters = [];
 let loadId = 0;   // lets a newer song selection cancel an older one
 let saveTimer;
 let unsaved = false;
@@ -88,8 +92,6 @@ async function selectSong(next, { shared, note = '' } = {}) {
   song = next;
   mix = null;
   versions = {};
-  meters = [];
-  ui.channels.replaceChildren();
   lanes.open(song);
   setLoop(null, false);
   setTempo(1, 0);
@@ -151,13 +153,10 @@ const unpack = saved =>
 
 /** Puts the current version on screen and in the engine. */
 function showMix() {
-  const controls = () => [...ui.channels.querySelectorAll('button, input, .dial')];
-  const focused = controls().indexOf(document.activeElement);
   mix = current().mix;
-  renderMixer();
+  lanes.showMix(mix);
   applyMix();
   updateVersions();
-  controls()[focused]?.focus({ preventScroll: true });
 }
 
 function setVersion(next) {
@@ -180,47 +179,6 @@ function updateVersions() {
     button.disabled = !mix;
     button.setAttribute('aria-pressed', String(Boolean(mix) && button.dataset.version === version));
   }
-}
-
-function renderMixer() {
-  const template = $('#channel-template');
-  meters = [];
-  ui.channels.replaceChildren(...song.tracks.map((track, i) => {
-    const strip = mix.strips[i];
-    const el = template.content.firstElementChild.cloneNode(true);
-    el.querySelector('h3').textContent = track.name;
-    el.querySelector('h3').title = track.name;
-
-    for (const knob of el.querySelectorAll('rotary-knob')) {
-      const key = knob.dataset.key;
-      knob.setAttribute('value', strip[key]);
-      knob.setAttribute('aria', `${track.name} ${key}`);
-      knob.addEventListener('input', () => { strip[key] = knob.value; changed(`${i} ${key}`); });
-    }
-    for (const button of el.querySelectorAll('button[data-key]')) {
-      const key = button.dataset.key;
-      button.setAttribute('aria-pressed', String(strip[key]));
-      button.addEventListener('click', () => {
-        strip[key] = !strip[key];
-        button.setAttribute('aria-pressed', String(strip[key]));
-        changed();
-      });
-    }
-    const fader = el.querySelector('input[type=range]');
-    fader.setAttribute('aria-label', `${track.name} level`);
-    bindFader(fader, el.querySelector('output'), strip.fader, v => { strip.fader = v; changed(`${i} fader`); });
-    meters.push(el.querySelector('meter'));
-    return el;
-  }));
-  bindFader(ui.master, $('#master-db'), mix.master, v => { mix.master = v; changed('master'); });
-}
-
-function bindFader(input, output, value, onChange) {
-  const show = v => { output.textContent = v <= FLOOR_DB ? '-∞ dB' : `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`; };
-  input.value = value;
-  show(value);
-  input.oninput = () => { show(input.valueAsNumber); onChange(input.valueAsNumber); };
-  input.ondblclick = () => { input.value = 0; input.oninput(); };
 }
 
 function applyMix() {
@@ -389,7 +347,7 @@ function updateControls() {
   ui.share.disabled = !ready || Boolean(song.local);
   ui.share.title = song?.local
     ? 'Songs added on this device cannot be shared by link' : 'Copy a link to this song with your mix';
-  for (const el of [ui.play, ui.stop, ui.loop, ui.speed, ui.pitch, ui.reset, ui.master]) el.disabled = !ready;
+  for (const el of [ui.play, ui.stop, ui.loop, ui.speed, ui.pitch, ui.reset]) el.disabled = !ready;
   ui.remove.hidden = !song?.local;
   updateVersions();
   renderCredit(song?.credit);
@@ -413,11 +371,10 @@ function frame() {
   if (engine.playing && engine.position >= engine.duration) engine.stop();
   const position = engine.position;
   const time = `${clock(position)} / ${clock(engine.duration)}`;
-  lanes.setPosition(position, engine.duration, time);
+  lanes.setPosition(position, engine.duration, time, engine.playing);
   ui.time.textContent = time;
   ui.play.textContent = engine.playing ? 'Pause' : 'Play';
-  engine.channels.forEach((c, i) => { if (meters[i]) meters[i].value = meterLevel(c.peak); });
-  ui.masterMeter.value = meterLevel(engine.masterPeak);
+  lanes.setLevels(meterLevel(engine.masterPeak), engine.channels.map(c => meterLevel(c.peak)));
   requestAnimationFrame(frame);
 }
 
@@ -459,7 +416,6 @@ async function main() {
     engine.unload();
     song = mix = null;
     versions = {};
-    ui.channels.replaceChildren();
     lanes.open(null);
     setLoop(null, false);
     setTempo(1, 0);
@@ -483,7 +439,7 @@ async function main() {
       return;
     }
     if (e.code === 'Space') {
-      if (e.target.closest('button, input, label, .dial')) return;
+      if (e.target.closest('button, input, select, label, .dial')) return;
       e.preventDefault();
       togglePlay();
     } else if (e.key === 'l' && !e.repeat) setLoop(section, !looping);
