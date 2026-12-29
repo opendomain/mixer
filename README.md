@@ -63,7 +63,8 @@ song gets there: the controls move by themselves, and exports have the change to
 - **×** removes a section and its change. The section before it then runs on.
 
 The sections are part of the mix, so they are saved, shared, undone and reset with it, and versions A and B have their own.
-The master volume makes sections on the full mix. Speed and pitch make none. Many changes make a long link.
+Every song keeps its own on your device, and they come back when you open the song again.
+The master volume makes sections on the full mix. Speed and pitch make none.
 
 ## Loop a section
 
@@ -71,7 +72,7 @@ Drag across a waveform to choose a section and repeat it; **Loop** turns the rep
 
 The buttons above a waveform are its sections; click one to loop that part, with all tracks playing.
 **+ Section** names the part you have selected, on the full mix or on one track. Sections added that way are
-stored on that device only. To give a song sections for everyone, list them in `songs.json`, with times in
+stored on that device, and are included in the links of **Share mix**. To give a song sections for everyone, list them in `songs.json`, with times in
 seconds, and with the name of a `track` if they belong to one:
 
     "sections": [
@@ -101,10 +102,22 @@ Both are saved. Each has its own undo steps.
 
 ## Share a mix
 
-**Share mix** copies a link that opens the song with your mix. The settings are in the link itself,
-so there is no server and nothing is uploaded. If the person opening it already has a mix of the song, the shared
-one opens as their other version. It works for songs in `songs.json`, not for songs added in the browser.
-Links refer to songs by `id` and to tracks by `name`, so changing those breaks links that people already have.
+**Share mix** copies a link that opens the song with your mix and all sections of its tracks: the numbered ones with their
+changes, and those you named. Everything is in the link itself, so there is no server and nothing is uploaded:
+
+    https://…/mixer/#song=Night+Drive&mix=eJxj4s7LTM8o0U0pyixLZWF1KSr…
+
+The person opening it gets the mix saved with the song on their device. If they already have a mix of the song, the shared
+one opens as their other version, and their own sections stay. If they use both versions, theirs is only replaced once they
+change something. It works for songs in `songs.json`, not for songs added in the browser.
+
+After `mix=` come the master volume, the settings of each track, and for each section its track number, name, start, end
+and every change of a control with its time. They are packed as small numbers, compressed with zlib and written in base64url,
+which takes a fifth to a tenth of the space of JSON; `js/share.js` describes the format. Many long drags still make a long link,
+and the page warns about it. A link that was damaged or cut off opens its song without the mix.
+
+Links refer to songs by `id`, or else by title, and to tracks by `name`. If you change the names of tracks, links that
+people already have lose the settings of those tracks. Links from before this format still work.
 
 ## Export
 

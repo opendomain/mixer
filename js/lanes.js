@@ -1,6 +1,6 @@
 // The rows of the full mix and of every track: controls, waveform and sections.
 import { FLOOR_DB } from './engine.js';
-import { closedLanes, ownSections, zoomLevel } from './store.js';
+import { closedLanes, zoomLevel } from './store.js';
 import { Strip } from './strip.js';
 import { powerOf } from './waveform.js';
 
@@ -33,7 +33,7 @@ export class Lanes {
   #lanes = [];     // { track, el, strip, fold, wave, list, add, buttons }; the first is the full mix, without a track
   #song = null;
   #powers = null;  // per track, once the audio is loaded
-  #own = [];       // sections named on this device, { name, start, end, track }; no track means the full mix
+  #named = [];     // sections that people named, { name, start, end, track }; no track means the full mix
   #remembered = []; // sections with changes of the controls, see automation.js
   #closed = new Set();
   #selected = null; // { start, end }
@@ -45,7 +45,7 @@ export class Lanes {
   /**
    * view: the elements { bar, foldAll, zoom, scroll }
    * on: { change(track name or undefined, control, value), seek(seconds), select(part or null), open(section),
-   *   forget(section), error(message) }
+   *   name(section), forget(section) }
    */
   constructor(root, template, view, on) {
     this.#root = root;
@@ -66,7 +66,7 @@ export class Lanes {
   open(song) {
     this.#song = song;
     this.#powers = null;
-    this.#own = [];
+    this.#named = [];
     this.#remembered = [];
     this.#closed = song ? closedLanes.get(song.id) : new Set();
     this.#lanes = song ? [undefined, ...song.tracks.map(t => t.name)].map(track => this.#create(track)) : [];
@@ -76,15 +76,15 @@ export class Lanes {
     this.#start = this.#heldUntil = 0;
   }
 
-  load(buffers, duration, own) {
+  load(buffers, duration) {
     this.#powers = buffers.map(buffer => powerOf(buffer, duration));
-    this.#own = own;
     this.#lanes.slice(1).forEach((lane, i) => lane.wave.setStems([this.#powers[i]], () => [1]));
   }
 
-  /** Shows the sections of a score, and what the full mix sounds like with it. */
-  setMix(score) {
+  /** Shows the sections of a score and the named ones, and what the full mix sounds like. */
+  setMix(score, named) {
     this.#remembered = score.sections;
+    this.#named = named;
     this.#lanes[0].wave.setStems(this.#powers, seconds => score.at(seconds).gains);
     for (const { track, wave } of this.#lanes) {
       wave.setTicks(score.sections.filter(s => s.track === track).map(s => s.start));
@@ -225,9 +225,9 @@ export class Lanes {
     this.#view.foldAll.textContent = this.#allClosed ? 'Unfold all' : 'Fold all';
   }
 
-  /** Lists the sections in songs.json, those named on this device and those with changes, in the order of the song. */
+  /** Lists the sections in songs.json, those that people named and those with changes, in the order of the song. */
   #renderSections() {
-    const all = [...this.#song.sections ?? [], ...this.#own, ...this.#remembered]
+    const all = [...this.#song.sections ?? [], ...this.#named, ...this.#remembered]
       .sort((a, b) => a.start - b.start || a.end - b.end);
     for (const lane of this.#lanes) {
       lane.buttons = all.filter(s => s.track === lane.track).map(section => {
@@ -243,9 +243,9 @@ export class Lanes {
       lane.list.replaceChildren(...lane.buttons.map(({ section, button }) => {
         const item = document.createElement('li');
         item.append(button);
-        if (section.points || this.#own.includes(section)) {
+        if (section.points || this.#named.includes(section)) {
           const remove = createButton('×', section.points ? 'Remove this section and its change' : 'Remove this section',
-            () => (section.points ? this.#on.forget(section) : this.#save(this.#own.filter(s => s !== section))));
+            () => this.#on.forget(section));
           remove.setAttribute('aria-label', `Remove section ${section.name}`);
           item.append(remove);
         }
@@ -266,13 +266,6 @@ export class Lanes {
   #nameSection({ track }) {
     const example = track === undefined ? 'the song, for example "Chorus"' : `${track}, for example "Solo"`;
     const name = prompt(`Name this part of ${example}`)?.trim();
-    if (name) this.#save([...this.#own, { name, ...this.#selected, track }]);
-  }
-
-  #save(own) {
-    this.#own = own;
-    this.#renderSections();
-    ownSections.put(this.#song.id, own)
-      .catch(error => this.#on.error(`Could not save the section: ${error?.message ?? 'storage is full'}`));
+    if (name) this.#on.name({ name, ...this.#selected, track });
   }
 }

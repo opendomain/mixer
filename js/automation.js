@@ -31,10 +31,11 @@ export function rememberChange(mix, { track, control, value, position, dragging 
   else section.points.push([at, control, value]);
 }
 
+const list = value => (Array.isArray(value) ? value : []);
+
 /** Valid sections from a stored or shared mix, which may hold anything. */
 export function cleanSections(saved, tracks, duration) {
   const inSong = seconds => Number.isFinite(seconds) && seconds >= 0 && seconds <= duration;
-  const list = value => (Array.isArray(value) ? value : []);
   return list(saved).flatMap(s => {
     const { name, track, start } = s ?? {};
     if (!inSong(start) || (track !== undefined && !tracks.includes(track))) return [];
@@ -45,6 +46,20 @@ export function cleanSections(saved, tracks, duration) {
     return points.length ? [{ name: String(name).slice(0, 20), track, start, points }] : [];
   }).sort((a, b) => a.start - b.start);
 }
+
+/** Valid sections that people named, { name, track, start, end }, from a link. */
+export function cleanNamed(shared, tracks, duration) {
+  return list(shared).flatMap(({ name, track, start, end }) => {
+    const part = { name: String(name).trim().slice(0, 100), track, start, end: Math.min(end, duration) };
+    const valid = part.name && (track === undefined || tracks.includes(track))
+      && start >= 0 && part.end - start >= MIN_SECTION - 2 * ROUNDING;
+    return valid ? [part] : [];
+  });
+}
+
+/** Whether two named sections are the same. Times in links are rounded. */
+export const isSameSection = (a, b) => a.name === b.name && a.track === b.track
+  && Math.abs(a.start - b.start) <= ROUNDING && Math.abs(a.end - b.end) <= ROUNDING;
 
 /** What the controls are at every moment of the song: { master, strips[], gains[] }, with a linear gain per track. */
 export class Score {

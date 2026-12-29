@@ -4,7 +4,7 @@ import { onDrop } from './drop.js';
 import { MixHistory } from './history.js';
 import { fromHash, hasMix, toHash } from './share.js';
 import { Engine, FLOOR_DB, clean, cleanStrip, defaultStrip } from './engine.js';
-import { MIN_SECTION, Score, cleanSections, rememberChange } from './automation.js';
+import { MIN_SECTION, Score, cleanNamed, cleanSections, isSameSection, rememberChange } from './automation.js';
 import { encodeWav } from './wav.js';
 import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache } from './store.js';
 
@@ -25,24 +25,27 @@ const lanes = new Lanes($('#lanes'), $('#lane-template'), view, {
     rememberChange(mix, { track, control, value, position, dragging: current().continues(step) });
     changed(step);
   },
-  forget({ track, start }) {
-    mix.sections = mix.sections.filter(s => s.track !== track || s.start !== start);
+  name: added => setNamed([...named, added]),
+  forget(removed) {
+    if (!removed.points) return setNamed(named.filter(s => s !== removed));
+    mix.sections = mix.sections.filter(s => s.track !== removed.track || s.start !== removed.start);
     changed();
   },
   seek: seconds => engine.seek(seconds),
   select: part => setLoop(part, Boolean(part)),
   open: ({ start, end }) => { setLoop({ start, end }, true); engine.seek(start); },
-  error: message => say(message),
 });
 
 let engine;
 let library = [];
 let song = null;
 let mix = null;   // { master, strips[], sections[], count } of the version on screen; for the last two see automation.js
+let named = [];   // sections that people named, for both versions: { name, start, end, track }
 let score = null; // what the controls are at every moment of the song, with this mix
 let shown = null; // the state of the score that is on the controls
 let versions = {}; // MixHistory of A and, once used, B
 let version = 'A';
+let tentative = false; // saving the shared mix on screen would replace the visitor's own version, so it waits for a change
 let loadId = 0;   // lets a newer song selection cancel an older one
 let saveTimer;
 let unsaved = false;
@@ -102,6 +105,8 @@ async function selectSong(next, { shared, note = '' } = {}) {
   song = next;
   mix = score = null;
   versions = {};
+  named = [];
+  tentative = false;
   lanes.open(song);
   setLoop(null, false);
   setTempo(1, 0);
@@ -125,23 +130,16 @@ async function selectSong(next, { shared, note = '' } = {}) {
       }
     };
     await Promise.all([decodeNext(), decodeNext()]);
-    const [saved, named] = await Promise.all([mixes.get(next.id), ownSections.get(next.id)]);
+    const [saved, ownNamed] = await Promise.all([mixes.get(next.id), ownSections.get(next.id)]);
     if (id !== loadId) return;
 
     engine.load(buffers);
-    lanes.load(buffers, engine.duration, named);
+    lanes.load(buffers, engine.duration);
+    named = ownNamed;
     version = saved?.version === 'B' ? 'B' : 'A';
     versions = { [version]: new MixHistory(unpack(saved)) };
     if (saved?.other) versions[otherThan(version)] = new MixHistory(unpack(saved.other));
-    if (shared) {
-      note = 'You opened a shared mix.';
-      if (saved) { // show it next to the visitor's own mix, to compare
-        note = `You opened a shared mix as version ${otherThan(version)}. Your own mix is version ${version}.`;
-        version = otherThan(version);
-        if (saved.other) note += ` Your own version ${version} is kept until you change something.`;
-      }
-      versions[version] = new MixHistory(unpack(shared));
-    }
+    if (shared) note = addShared(shared, Boolean(saved));
     showMix();
     say(note);
   } catch (error) {
@@ -169,6 +167,39 @@ function unpack(saved) {
   };
 }
 
+/** Adds what is in a link to the song that is open. Returns what to tell the visitor. */
+function addShared(shared, hasOwn) {
+  const opened = unpack(shared);
+  const added = cleanNamed(shared.named, trackNames(), engine.duration)
+    .filter(section => !named.some(own => isSameSection(own, section)));
+  named = [...named, ...added];
+
+  let note = 'You opened a shared mix.';
+  const known = Object.keys(versions).find(v => isSameMix(versions[v].mix, opened)); // for example after a reload
+  if (known) {
+    version = known;
+  } else {
+    if (hasOwn) { // show it next to the visitor's own mix, to compare
+      note = `You opened a shared mix as version ${otherThan(version)}. Your own mix is version ${version}.`;
+      version = otherThan(version);
+      tentative = Boolean(versions[version]);
+      if (tentative) note += ` Your own version ${version} is kept until you change something.`;
+    }
+    versions[version] = new MixHistory(opened);
+  }
+  if (!tentative) {
+    save();
+    if (added.length) saveNamed();
+  }
+  return note;
+}
+
+/** Whether two mixes are the same. Numbers in links are rounded. */
+function isSameMix(a, b) {
+  const [first, second] = [a, b].map(m => JSON.stringify(m, (key, v) => (typeof v === 'number' ? Math.round(v * 1000) : v)));
+  return first === second;
+}
+
 /** Puts the current version on screen and in the engine. */
 function showMix() {
   mix = current().mix;
@@ -180,13 +211,13 @@ function setVersion(next) {
   versions[next] ??= new MixHistory(structuredClone(mix));
   version = next;
   showMix();
-  if (!hasMix(location.hash)) save(); // looking at a shared mix must not store it
+  if (!tentative) save();
 }
 
 function undoOrRedo(action) {
   if (!current()?.[action]()) return;
   showMix();
-  save();
+  keep();
 }
 
 function updateVersions() {
@@ -201,7 +232,7 @@ function updateVersions() {
 function applyMix() {
   score = new Score(mix, trackNames(), engine.duration);
   engine.setMix(score);
-  lanes.setMix(score);
+  lanes.setMix(score, named);
   showControls();
 }
 
@@ -262,8 +293,27 @@ function changed(control) {
   current().record(control);
   applyMix();
   updateVersions();
+  keep();
+}
+
+/** Saves a change. The page then no longer shows what is in the link. */
+function keep() {
+  if (tentative) saveNamed(); // those from the link
+  tentative = false;
   clearLink();
   save();
+}
+
+function setNamed(sections) {
+  named = sections;
+  lanes.setMix(score, named);
+  if (!tentative) clearLink();
+  saveNamed();
+}
+
+function saveNamed() {
+  ownSections.put(song.id, named)
+    .catch(error => say(`Could not save the sections: ${error?.message ?? 'storage is full'}`));
 }
 
 function save() {
@@ -344,24 +394,34 @@ async function importDrop(drop) {
 
 async function shareMix() {
   const url = new URL(location.href);
-  url.hash = toHash(song, mix);
+  const link = toHash(song, { ...mix, sections: [...score.sections, ...named] }).then(hash => {
+    url.hash = hash;
+    return url.href;
+  });
   try {
-    await navigator.clipboard.writeText(url.href);
-    say(url.href.length > LONG_LINK
-      ? `Link copied. It is ${url.href.length} characters long, because of the changes in the mix. Some apps cut off long links.`
-      : 'Link copied. It opens this song with your current mix.');
+    // Safari only allows copying right after the click, so it gets a promise of the text.
+    const text = link.then(href => new Blob([href], { type: 'text/plain' }));
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]);
+    const { length } = await link;
+    say(length > LONG_LINK
+      ? `Link copied. It is ${length} characters long, because of the changes in the mix. Some apps cut off long links.`
+      : 'Link copied. It opens this song with your current mix and all sections.');
   } catch {
-    prompt('Copy this link to share your mix:', url.href);
+    prompt('Copy this link to share your mix:', await link);
   }
 }
 
 /** Opens the mix in the page address. Returns a message if it could not. */
 async function openLink() {
-  if (!hasMix(location.hash)) return '';
-  const shared = fromHash(location.hash);
-  const target = shared && library.find(s => s.id === shared.id && !s.local);
+  const { hash } = location;
+  if (!hasMix(hash)) return '';
+  const { title, mix: shared } = await fromHash(hash);
+  if (location.hash !== hash) return ''; // the visitor went on
+  const songs = library.filter(s => !s.local);
+  const target = songs.find(s => s.id === shared?.id) ?? songs.find(s => s.title === title);
   if (!target) return 'Could not open the shared mix: the link is damaged, or its song is no longer here.';
-  await selectSong(target, { shared });
+  await selectSong(target, shared ? { shared }
+    : { note: 'Could not open the shared mix: the link is damaged or cut off. Its song opened without it.' });
   return '';
 }
 
@@ -377,7 +437,7 @@ function updateControls() {
   ui.export.disabled = !ready || exporting;
   ui.share.disabled = !ready || Boolean(song.local);
   ui.share.title = song?.local
-    ? 'Songs added on this device cannot be shared by link' : 'Copy a link to this song with your mix';
+    ? 'Songs added on this device cannot be shared by link' : 'Copy a link to this song with your mix and all sections';
   for (const el of [ui.play, ui.stop, ui.loop, ui.speed, ui.pitch, ui.reset]) el.disabled = !ready;
   ui.remove.hidden = !song?.local;
   updateVersions();
@@ -436,8 +496,7 @@ async function main() {
       + 'and its numbered sections are removed. You can undo this.')) return;
     current().replace({ master: 0, strips: song.tracks.map(defaultStrip), sections: [], count: 0 });
     showMix();
-    clearLink();
-    save();
+    keep();
   });
   ui.undo.addEventListener('click', () => undoOrRedo('undo'));
   ui.redo.addEventListener('click', () => undoOrRedo('redo'));
@@ -451,6 +510,7 @@ async function main() {
     engine.unload();
     song = mix = score = null;
     versions = {};
+    named = [];
     lanes.open(null);
     setLoop(null, false);
     setTempo(1, 0);

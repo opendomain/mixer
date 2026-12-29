@@ -79,7 +79,8 @@ Build a multitrack audio mixer that runs entirely in the browser.
   Keep the bass out of it.
 - A safety limiter on the output, at -1 dB. Changes to the controls are smoothed, so that they do not click.
 - Meters run in an AudioWorklet, about 30 times a second.
-- Save the mix of each song on the device automatically: shortly after a change, and when the page closes.
+- Save the mix of each song with its sections on the device automatically: shortly after a change, and when another song
+  is opened or the page closes. Opening a song loads its own mix and sections.
   Saved mixes name their tracks, so they survive a change in the order of the tracks.
 
 ### Playback
@@ -120,6 +121,7 @@ Build a multitrack audio mixer that runs entirely in the browser.
   - Clicking a section loops that part of the song, with all tracks playing.
   - **+ Section** asks for a name for the selected part, on the full mix or on one track, and saves it on the device.
     It is disabled when nothing is selected, or when that row already has a section for the part.
+  - These sections are saved per song and included in shared links. They are the same for A and B, and stay after a reset.
   - People can remove the sections they added.
   - Sections for everyone are listed in `songs.json`, with an optional `track`.
 
@@ -148,12 +150,21 @@ Build a multitrack audio mixer that runs entirely in the browser.
 - **Reset mix** asks for confirmation, and then puts all controls of the current version back to their defaults.
 - **A/B**: two saved versions of the mix that can be switched while playing. B starts as a copy of A. Each has its own
   undo steps, and the version last used opens with the song.
-- **Share mix**: copy a link that holds the mix after the `#`, so that no server is needed.
-  - Include only the settings that differ from the defaults, to keep it short. If copying fails, show the link. Warn when
-    it is so long that some apps may cut it off.
-  - Limit all values from a link to the range of the controls, because anyone can edit a link. Explain a damaged link.
-  - Open a shared mix next to the visitor's own mix, as the other version, instead of replacing it. Do not save it until
-    the visitor changes something. Then also remove the mix from the page address.
+- **Share mix**: copy a link that holds the title of the song and the mix with all sections after the `#`, so that no
+  server is needed: `#song=Night+Drive&mix=<data>`.
+  - The data has everything to make the sections of each track again: the track number, name, start and end, and every
+    change with its control, value and time. It also has the song id, the names of the tracks, the counter, the master
+    volume, the settings that differ from the defaults, and the sections that people named.
+  - Encode it as a row of whole numbers of variable length, with differences within a drag, and then zlib and base64url.
+    Start with a format number. Older links keep working.
+  - If copying fails, show the link. Warn when it is so long that some apps may cut it off.
+  - Limit all values from a link to the range of the controls, and the size of the unpacked data, because anyone can edit
+    a link. A damaged link opens its song without the mix and says so.
+  - Opening a link makes its sections again and saves them with the song. Named sections are added to the visitor's own,
+    without doubles.
+  - Open a shared mix next to the visitor's own mix, as the other version, instead of replacing it. If the visitor uses
+    both versions, do not save it until they change something. If they already have the same mix, just show that version.
+  - After a change, remove the mix from the page address.
   - A link that is pasted into the open page works too.
   - Links work for the songs of the site, not for imported songs.
 - **Export WAV**: render the mix as heard to a 16-bit stereo file, faster than real time, including mutes, solos,
@@ -243,3 +254,7 @@ Short replies and housekeeping, such as deleting branches, are left out.
 **11.**
 
 > add confirmation for the reset mix and remove song buttons
+
+**12.**
+
+> the share mix should include the song title and all the sections data after a hash in the URL.  if a user opens up a link with the section data after the hash, recreate the section data for each track.  the section data contains all the data needed to recreate it such as the track number, the new control setting, the startand end time, etc.  find a good encoding method.  the session data is also saved per song.  If a user changes a song to play, then that song's session data is loaded
