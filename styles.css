@@ -44,6 +44,10 @@ rotary-knob.red { --cap: #ff6b6b; }
 .level input { writing-mode: vertical-lr; direction: rtl; width: 28px; height: 100%; margin: 0; accent-color: var(--accent); }
 .level meter { width: 180px; height: 10px; rotate: -90deg; margin: 85px -85px; }
 .master { border-color: var(--accent); }
+#tempo { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 10px; }
+#tempo label { display: flex; align-items: center; gap: 8px; }
+#tempo input { width: 160px; accent-color: var(--accent); }
+#tempo output { min-width: 95px; color: #9aa0a8; }
 @media (max-width: 640px) {
   body { grid-template-columns: minmax(0, 1fr); }
   aside { border-right: 0; border-bottom: 1px solid var(--line); }

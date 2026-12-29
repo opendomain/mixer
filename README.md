@@ -1,6 +1,6 @@
 # Web Audio Mixer
 
-A multitrack mixer in plain JavaScript (ES modules, no build step, no dependencies).
+A multitrack mixer in plain JavaScript (ES modules, no build step). Its one library, for speed and pitch, is included.
 Inspired by https://github.com/jamesfiltness/web-audio-mixer (MIT). The code here is newly written.
 
 ## Run
@@ -33,6 +33,14 @@ For Creative Commons songs, add a `credit` object; the player shows it under the
 
 Drag across the waveform to choose a section and repeat it; **Loop** turns the repeat on or off.
 The waveform shows the stems you can hear, so soloing a stem shows where it plays.
+
+## Speed and pitch
+
+**Speed** (50 to 150%) keeps the key, and **Pitch** (up to 12 semitones either way) keeps the speed. Double-click resets.
+They apply to exports, but are not part of the saved mix or of links, and go back to normal when you open a song.
+
+The stems play at the chosen speed, and a single pitch shifter on the whole mix corrects the key.
+It is loaded when first used, and bypassed at 100% and 0 semitones.
 
 ## Effects
 
@@ -68,6 +76,9 @@ a remix of "[Spatial voyage from A to B](https://ccmixter.org/files/hansatom/359
 Both are licensed under [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/).
 The stems in `audio/a-spatial-voyage-from-a-to-b/` are the original files, renamed only.
 
+[Signalsmith Stretch](https://signalsmith-audio.co.uk/code/stretch/) 1.3.2 by Geraint Luff / Signalsmith Audio Ltd.,
+[MIT License](js/vendor/signalsmith-stretch.LICENSE.txt). The file is unchanged except for its name.
+
 ## Layout
 
 | File | Purpose |
@@ -75,6 +86,7 @@ The stems in `audio/a-spatial-voyage-from-a-to-b/` are the original files, renam
 | js/engine.js | Web Audio graph and transport |
 | js/meter-worklet.js | AudioWorklet peak meter |
 | js/waveform.js | `<wave-form>` custom element: seek bar and loop selection |
+| js/vendor/ | Signalsmith Stretch, for speed and pitch |
 | js/history.js | Undo steps of a mix version |
 | js/share.js | Mixes in links |
 | js/wav.js | WAV file encoder |

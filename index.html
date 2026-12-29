@@ -36,6 +36,10 @@
       <button id="remove" hidden>Remove song</button>
     </header>
     <wave-form aria-label="Position"></wave-form>
+    <div id="tempo">
+      <label>Speed <input id="speed" type="range" min="50" max="150" step="5" value="100"> <output id="speed-value">100%</output></label>
+      <label>Pitch <input id="pitch" type="range" min="-12" max="12" step="1" value="0"> <output id="pitch-value">0 semitones</output></label>
+    </div>
     <p id="status" role="status"></p>
     <p id="credit" class="hint" hidden></p>
 

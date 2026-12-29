@@ -64,11 +64,36 @@ function masterBus(ctx, { useReverb = true } = {}) {
     threshold: -1, knee: 0, ratio: 20, attack: 0.003, release: 0.1,
   });
   master.connect(limiter).connect(ctx.destination);
-  if (!useReverb) return { master };
+  if (!useReverb) return { master, limiter };
   const reverb = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 180 }); // keeps the bass clear
   reverb.connect(new ConvolverNode(ctx, { buffer: roomImpulse(ctx) })).connect(master);
-  return { master, reverb };
+  return { master, limiter, reverb };
 }
+
+/** Loads the pitch shifter, which is needed only when the speed or pitch is changed. */
+async function createShifter(ctx, limiter) {
+  const { default: SignalsmithStretch } = await import('./vendor/signalsmith-stretch.js');
+  const node = await SignalsmithStretch(ctx);
+  node.connect(limiter);
+  return { node, latency: await node.latency() }; // seconds
+}
+
+/** Stems played faster or slower also change pitch. One shifter on the whole mix undoes that and adds the chosen pitch. */
+const tune = ({ node }, { speed, pitch }) => node.schedule({
+  active: true,
+  semitones: pitch - 12 * Math.log2(speed),
+  tonalityHz: speed === 1 ? 8000 : 0, // above this, treble keeps its character; a speed change needs all of it shifted
+});
+
+function trimStart(buffer, samples) {
+  const { length, numberOfChannels, sampleRate } = buffer;
+  const trimmed = new AudioBuffer({ length: length - samples, numberOfChannels, sampleRate });
+  for (let c = 0; c < numberOfChannels; c++) trimmed.copyToChannel(buffer.getChannelData(c).subarray(samples), c);
+  return trimmed;
+}
+
+const LOW_FREQ = 90;
+const HIGH_FREQ = 10000;
 
 /** One channel strip: HPF -> low -> mid -> high -> pan -> compressor -> fader -> master, and fader -> reverb. */
 class Channel {
@@ -79,9 +104,9 @@ class Channel {
     this.buffer = buffer;
     const filter = (type, frequency) => new BiquadFilterNode(ctx, { type, frequency });
     this.hpf = filter('highpass', 10); // 10 Hz = effectively bypassed
-    this.low = filter('lowshelf', 90);
+    this.low = filter('lowshelf', LOW_FREQ);
     this.mid = filter('peaking', 1000);
-    this.high = filter('highshelf', 10000);
+    this.high = filter('highshelf', HIGH_FREQ);
     this.panner = new StereoPannerNode(ctx);
     this.gain = new GainNode(ctx);
     this.input = this.hpf;
@@ -101,12 +126,15 @@ class Channel {
     if (ctx instanceof AudioContext) this.meter = meter(ctx, this.gain, p => { this.peak = p; });
   }
 
-  apply(s, anySolo) {
+  /** At another speed, the stem reaches the EQ with its frequencies multiplied by that speed, so the EQ follows. */
+  apply(s, anySolo, speed) {
     const { ctx } = this;
-    ramp(this.hpf.frequency, s.hpf ? 80 : 10, ctx);
+    ramp(this.hpf.frequency, (s.hpf ? 80 : 10) * speed, ctx);
+    ramp(this.low.frequency, LOW_FREQ * speed, ctx);
     ramp(this.low.gain, s.low, ctx);
     ramp(this.mid.gain, s.mid, ctx);
-    ramp(this.mid.frequency, s.midFreq, ctx);
+    ramp(this.mid.frequency, s.midFreq * speed, ctx);
+    ramp(this.high.frequency, HIGH_FREQ * speed, ctx);
     ramp(this.high.gain, s.high, ctx);
     ramp(this.panner.pan, s.pan, ctx);
     const comp = s.comp / 100; // one knob: more means a lower threshold and a higher ratio
@@ -140,11 +168,17 @@ export class Engine {
   duration = 0;
   playing = false;
   masterPeak = 0;
+  tempo = { speed: 1, pitch: 0 }; // a factor, and semitones
   #sources = [];
   #startedAt = 0;
   #offset = 0;
   #loop = null;   // { start, end } in seconds
   #wraps = false; // whether the current playback repeats the loop
+  #mix = null;    // the latest arguments of setMix
+  #shifter;       // promise of the pitch shifter
+  #output;        // what the master fader is connected to
+  #latency = 0;   // seconds that the shifter delays the sound
+  #nextTempo;     // the latest tempo asked for
 
   static async create() {
     const ctx = new AudioContext({ latencyHint: 'interactive' });
@@ -156,12 +190,14 @@ export class Engine {
     this.ctx = ctx;
     this.bus = masterBus(ctx);
     this.master = this.bus.master;
+    this.#output = this.bus.limiter;
     meter(ctx, this.master, p => { this.masterPeak = p; });
   }
 
+  /** The place in the song that is heard now, in seconds at normal speed. */
   get position() {
     if (!this.playing) return this.#offset;
-    const elapsed = Math.max(0, this.ctx.currentTime - this.#startedAt);
+    const elapsed = Math.max(0, this.ctx.currentTime - this.#startedAt - this.#latency) * this.tempo.speed;
     const position = this.#offset + elapsed;
     if (!this.#wraps) return Math.min(this.duration, position);
     const { start, end } = this.#loop;
@@ -180,13 +216,47 @@ export class Engine {
     this.channels = [];
     this.duration = 0;
     this.#loop = null;
+    this.#mix = null;
     this.#offset = 0;
   }
 
   setMix(strips, masterDb) {
+    this.#mix = [strips, masterDb];
     const anySolo = strips.some(s => s.solo);
-    this.channels.forEach((c, i) => c.apply(strips[i], anySolo));
+    this.channels.forEach((c, i) => c.apply(strips[i], anySolo, this.tempo.speed));
     ramp(this.master.gain, dbToGain(masterDb), this.ctx);
+  }
+
+  /** Changes the speed (a factor) without the pitch, and the pitch (in semitones) without the speed. */
+  async setTempo(speed, pitch) {
+    const tempo = { speed, pitch };
+    this.#nextTempo = tempo;
+    let shifter = null;
+    if (speed !== 1 || pitch !== 0) {
+      this.ctx.resume(); // the shifter may not start in a suspended context
+      this.#shifter ??= createShifter(this.ctx, this.bus.limiter);
+      try {
+        shifter = await this.#shifter;
+      } catch (error) {
+        this.#shifter = undefined; // allow another try
+        throw error;
+      }
+      await tune(shifter, tempo);
+    }
+    if (this.#nextTempo !== tempo) return; // changed again in the meantime
+
+    const resume = this.playing;
+    this.pause();
+    this.tempo = tempo;
+    this.#latency = shifter?.latency ?? 0;
+    const output = shifter?.node ?? this.bus.limiter;
+    if (output !== this.#output) {
+      this.master.disconnect(this.#output);
+      this.master.connect(output);
+      this.#output = output;
+    }
+    if (this.#mix) this.setMix(...this.#mix);
+    if (resume) await this.play();
   }
 
   async play() {
@@ -205,7 +275,9 @@ export class Engine {
     this.#sources = this.channels.flatMap((c, i) => {
       if (this.#offset >= c.buffer.duration) return [];
       const options = looped[i] ? { loop: true, loopStart, loopEnd } : {};
-      const source = new AudioBufferSourceNode(this.ctx, { buffer: c.buffer, ...options });
+      const source = new AudioBufferSourceNode(this.ctx, {
+        buffer: c.buffer, playbackRate: this.tempo.speed, ...options,
+      });
       source.connect(c.input);
       source.start(this.#startedAt, this.#offset);
       return [source];
@@ -247,25 +319,37 @@ export class Engine {
     if (resume) await this.play();
   }
 
-  /** Renders the whole song through the given mix, faster than real time. */
-  render(strips, masterDb) {
+  /** Renders the whole song through the given mix and the current tempo, faster than real time. */
+  async render(strips, masterDb) {
     const { sampleRate } = this.ctx;
+    const { tempo } = this;
+    // Copies, because the song or mix can change while the shifter loads.
+    const stems = this.channels.map(({ buffer }, i) => ({ buffer, strip: { ...strips[i] } }));
     const anySolo = strips.some(s => s.solo);
     // Effects that no strip uses are left out, because they take time to render.
     const useComp = strips.some(s => s.comp);
     const useReverb = strips.some(s => s.reverb && stripGain(s, anySolo));
     const tail = useReverb ? REVERB_SECONDS : 0;
-    const ctx = new OfflineAudioContext(2, Math.ceil((this.duration + tail) * sampleRate), sampleRate);
+    const lead = Math.round(this.#latency * sampleRate); // silence while the shifter starts
+    const length = lead + Math.ceil((this.duration / tempo.speed + tail) * sampleRate);
+    const ctx = new OfflineAudioContext(2, length, sampleRate);
     const bus = masterBus(ctx, { useReverb });
     bus.master.gain.value = dbToGain(masterDb);
-    this.channels.forEach(({ buffer }, i) => {
+    if (lead) {
+      const shifter = await createShifter(ctx, bus.limiter);
+      await tune(shifter, tempo);
+      bus.master.disconnect(bus.limiter);
+      bus.master.connect(shifter.node);
+    }
+    for (const { buffer, strip } of stems) {
       const channel = new Channel(ctx, buffer, bus, { useComp });
-      channel.apply(strips[i], anySolo);
-      const source = new AudioBufferSourceNode(ctx, { buffer });
+      channel.apply(strip, anySolo, tempo.speed);
+      const source = new AudioBufferSourceNode(ctx, { buffer, playbackRate: tempo.speed });
       source.connect(channel.input);
       source.start();
-    });
-    return ctx.startRendering();
+    }
+    const rendered = await ctx.startRendering();
+    return lead ? trimStart(rendered, lead) : rendered;
   }
 
   decode(data) {

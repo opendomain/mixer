@@ -11,6 +11,7 @@ const ui = {
   songs: $('#songs'), channels: $('#channels'), status: $('#status'), credit: $('#credit'), cacheInfo: $('#cache-info'),
   play: $('#play'), stop: $('#stop'), loop: $('#loop'), wave: $('wave-form'), time: $('#time'),
   master: $('#master-fader'), masterMeter: $('#master-meter'),
+  speed: $('#speed'), pitch: $('#pitch'),
   undo: $('#undo'), redo: $('#redo'), versions: document.querySelectorAll('[data-version]'),
   files: $('#files'), remove: $('#remove'), reset: $('#reset'), export: $('#export'), share: $('#share'), clear: $('#clear-cache'),
 };
@@ -83,6 +84,7 @@ async function selectSong(next, { shared, note = '' } = {}) {
   meters = [];
   ui.channels.replaceChildren();
   setLoop(null, false);
+  setTempo(1, 0);
   updateControls();
   renderSongs();
 
@@ -229,6 +231,30 @@ function setLoop(nextSection, on) {
   ui.loop.title = section ? `Repeat ${clock(section.start)} to ${clock(section.end)}` : 'Repeat the whole song';
 }
 
+const speedText = () => `${ui.speed.value}%`;
+const pitchText = () => `${ui.pitch.value > 0 ? '+' : ''}${ui.pitch.value} semitones`;
+
+function showTempo() {
+  $('#speed-value').textContent = ui.speed.ariaValueText = speedText();
+  $('#pitch-value').textContent = ui.pitch.ariaValueText = pitchText();
+}
+
+const TEMPO_ERROR = 'Could not load the speed and pitch effect. Check the connection and try again.';
+
+async function setTempo(speed, pitch) {
+  ui.speed.value = Math.round(speed * 100);
+  ui.pitch.value = pitch;
+  showTempo();
+  try {
+    await engine.setTempo(speed, pitch);
+    if (ui.status.textContent === TEMPO_ERROR) say(); // another try worked
+  } catch (error) {
+    console.error(error);
+    await setTempo(1, 0);
+    say(TEMPO_ERROR);
+  }
+}
+
 /** Moves one end of the section to the playhead. The other end stays if it can, or is an end of the song. */
 function setLoopPoint(edge) {
   const whole = { start: 0, end: engine.duration };
@@ -286,7 +312,9 @@ async function importSong(files) {
 /** Saves what you hear, including mutes and solos, as a WAV file. */
 async function exportMix() {
   const id = loadId;
-  const { title } = song;
+  const { speed, pitch } = engine.tempo;
+  const tempo = [speed !== 1 && speedText(), pitch !== 0 && pitchText()].filter(Boolean).join(', ');
+  const title = tempo ? `${song.title} (${tempo})` : song.title;
   exporting = true;
   updateControls();
   say('Exporting…');
@@ -341,7 +369,7 @@ function updateControls() {
   ui.share.disabled = !ready || Boolean(song.local);
   ui.share.title = song?.local
     ? 'Songs added on this device cannot be shared by link' : 'Copy a link to this song with your mix';
-  for (const el of [ui.play, ui.stop, ui.loop, ui.reset, ui.master]) el.disabled = !ready;
+  for (const el of [ui.play, ui.stop, ui.loop, ui.speed, ui.pitch, ui.reset, ui.master]) el.disabled = !ready;
   ui.remove.hidden = !song?.local;
   updateVersions();
   renderCredit(song?.credit);
@@ -382,6 +410,12 @@ async function main() {
   ui.play.addEventListener('click', togglePlay);
   ui.stop.addEventListener('click', () => engine.stop());
   ui.loop.addEventListener('click', () => setLoop(section, !looping));
+  for (const slider of [ui.speed, ui.pitch]) {
+    const apply = () => setTempo(ui.speed.valueAsNumber / 100, ui.pitch.valueAsNumber);
+    slider.addEventListener('input', showTempo);
+    slider.addEventListener('change', apply); // on release, because a change restarts the stems
+    slider.addEventListener('dblclick', () => { slider.value = slider.defaultValue; apply(); });
+  }
   ui.wave.addEventListener('seek', e => engine.seek(e.detail));
   ui.wave.addEventListener('section', e => setLoop(e.detail, Boolean(e.detail)));
   ui.files.addEventListener('change', async () => {
@@ -409,6 +443,7 @@ async function main() {
     versions = {};
     ui.channels.replaceChildren();
     setLoop(null, false);
+    setTempo(1, 0);
     await Promise.all([localSongs.remove(id), mixes.remove(id)]);
     updateControls();
     await refreshLibrary();

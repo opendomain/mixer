@@ -4,6 +4,7 @@ const FILES = [
   './', 'index.html', 'styles.css', 'songs.json',
   'js/app.js', 'js/engine.js', 'js/knob.js', 'js/store.js', 'js/meter-worklet.js',
   'js/wav.js', 'js/waveform.js', 'js/share.js', 'js/history.js',
+  'js/vendor/signalsmith-stretch.js',
 ];
 
 self.addEventListener('install', e => {
