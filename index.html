@@ -13,35 +13,35 @@
 </head>
 <body>
   <aside>
-    <h1>Web Audio Mixer</h1>
+    <h1 title="Mix, loop and export multitrack songs in the browser">Web Audio Mixer</h1>
     <ul id="songs"></ul>
-    <label class="button">Add song…<input id="files" type="file" accept="audio/*" multiple></label>
+    <label class="button" title="Add your own song: select the audio files of its tracks. They stay on this device">Add song…<input id="files" type="file" accept="audio/*" multiple></label>
     <p class="hint">Select all of a song's track files at once, or drop them or their folder on the page.</p>
-    <button id="clear-cache">Clear downloaded tracks</button>
-    <p id="cache-info" class="hint"></p>
+    <button id="clear-cache" title="Delete the downloaded tracks to free up space. They are downloaded again when you open a song. Your mixes and your own songs stay">Clear downloaded tracks</button>
+    <p id="cache-info" class="hint" title="The space that this site uses on your device"></p>
   </aside>
 
   <main>
     <header>
-      <button id="play">Play</button>
-      <button id="stop">Stop</button>
+      <button id="play" title="Play or pause (Space)">Play</button>
+      <button id="stop" title="Stop, and go back to the start of the song, or of the loop when it is on">Stop</button>
       <button id="loop" aria-pressed="false">Loop</button>
-      <output id="time">00:00.0 / 00:00.0</output>
-      <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
-      <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+      <output id="time" title="The position in the song, and its length">00:00.0 / 00:00.0</output>
+      <button id="undo" title="Undo the last change of the mix (Ctrl+Z)">Undo</button>
+      <button id="redo" title="Make the change again that you undid (Ctrl+Y)">Redo</button>
       <span class="versions" role="group" aria-label="Mix version">
-        <button data-version="A" title="Mix version A">A</button>
+        <button data-version="A" title="Mix version A. Switch between A and B to compare two mixes, also while playing">A</button>
         <button data-version="B" title="Mix version B: starts as a copy, so you can change it and compare">B</button>
       </span>
-      <button id="export" title="Save this mix as a WAV file">Export WAV</button>
+      <button id="export" title="Save the whole song as a WAV file, as it sounds with this mix, speed and pitch">Export WAV</button>
       <button id="share">Share mix</button>
-      <button id="reset">Reset mix</button>
-      <button id="remove" hidden>Remove song</button>
+      <button id="reset" title="Put all controls of this mix version back to their defaults, and remove its numbered sections. You can undo this">Reset mix</button>
+      <button id="remove" title="Delete this song from this device, with its mixes and sections" hidden>Remove song</button>
     </header>
     <div id="view" hidden>
       <div>
-        <button id="fold-all" title="Fold or unfold all waveforms">Fold all</button>
-        <label>Tracks show <select id="zoom">
+        <button id="fold-all" title="Show or hide all waveforms. The controls stay visible">Fold all</button>
+        <label title="How much of the song the waveforms of the tracks show at once. The full mix always shows the whole song">Tracks show <select id="zoom">
           <option value="5">5 seconds</option>
           <option value="10" selected>10 seconds</option>
           <option value="20">20 seconds</option>
@@ -50,12 +50,12 @@
           <option value="Infinity">the whole song</option>
         </select></label>
       </div>
-      <input id="scroll" type="range" min="0" max="0" step="any" value="0" aria-label="Scroll the tracks" title="Scroll the tracks">
+      <input id="scroll" type="range" min="0" max="0" step="any" value="0" aria-label="Scroll the tracks" title="Scroll the waveforms of the tracks. During playback, they follow the music again after 3 seconds">
     </div>
     <div id="lanes"></div>
     <div id="tempo">
-      <label>Speed <input id="speed" type="range" min="50" max="150" step="5" value="100"> <output id="speed-value">100%</output></label>
-      <label>Pitch <input id="pitch" type="range" min="-12" max="12" step="1" value="0"> <output id="pitch-value">0 semitones</output></label>
+      <label title="Play slower or faster, at the same pitch. It changes when you let go. Double-click for 100%">Speed <input id="speed" type="range" min="50" max="150" step="5" value="100"> <output id="speed-value">100%</output></label>
+      <label title="Make the song higher or lower, at the same speed. 12 semitones are an octave. It changes when you let go. Double-click for 0">Pitch <input id="pitch" type="range" min="-12" max="12" step="1" value="0"> <output id="pitch-value">0 semitones</output></label>
     </div>
     <p id="status" role="status"></p>
     <p id="credit" class="hint" hidden></p>
@@ -75,17 +75,17 @@
       <div class="strip">
         <div>
           <button class="fold"></button>
-          <button class="track-only" data-key="solo">SOLO</button>
-          <button class="track-only" data-key="mute">MUTE</button>
+          <button class="track-only" data-key="solo" title="Hear only this track, and other tracks with SOLO on">SOLO</button>
+          <button class="track-only" data-key="mute" title="Silence this track, even when SOLO is on">MUTE</button>
           <button class="track-only expand" aria-expanded="false">MORE</button>
         </div>
         <div>
           <div class="level">
-            <input type="range" min="-60" max="6" step="0.5" value="0">
-            <meter min="-60" max="0" low="-18" high="-6" optimum="-30" value="-60"></meter>
+            <input type="range" min="-60" max="6" step="0.5" value="0" title="Volume of this track. Double-click for 0 dB, which leaves the recording as it is">
+            <meter min="-60" max="0" low="-18" high="-6" optimum="-30" value="-60" title="How loud this track is now, with its controls. Yellow is loud, and red is close to the maximum"></meter>
           </div>
-          <output>0.0 dB</output>
-          <button class="add-section" title="Drag across a waveform to select a part, then name it here">+ Section</button>
+          <output title="The volume that is set, in decibels">0.0 dB</output>
+          <button class="add-section" title="Name the selected part of the song, to find it again. First drag across a waveform to select a part">+ Section</button>
         </div>
       </div>
       <div class="lane-body">
@@ -93,14 +93,14 @@
         <wave-form></wave-form>
       </div>
       <div class="track-only more" hidden>
-        <rotary-knob data-key="high" label="HIGH" min="-20" max="20" unit="dB"></rotary-knob>
-        <rotary-knob data-key="mid" label="MID" min="-20" max="20" unit="dB" class="blue"></rotary-knob>
-        <rotary-knob data-key="midFreq" label="FREQ" min="100" max="10000" default="1000" log unit="Hz" class="blue"></rotary-knob>
-        <rotary-knob data-key="low" label="LOW" min="-20" max="20" unit="dB"></rotary-knob>
-        <rotary-knob data-key="comp" label="COMP" min="0" max="100" unit="%" class="violet"></rotary-knob>
-        <rotary-knob data-key="reverb" label="REVERB" min="0" max="100" unit="%" class="violet"></rotary-knob>
-        <rotary-knob data-key="pan" label="PAN" min="-1" max="1" class="red"></rotary-knob>
-        <button data-key="hpf" title="80 Hz high-pass filter">HPF</button>
+        <rotary-knob data-key="high" label="HIGH" title="Treble: more or less of the sound from about 10 kHz up" min="-20" max="20" unit="dB"></rotary-knob>
+        <rotary-knob data-key="mid" label="MID" title="Middle: more or less of the sound around the frequency of FREQ" min="-20" max="20" unit="dB" class="blue"></rotary-knob>
+        <rotary-knob data-key="midFreq" label="FREQ" title="The frequency that MID changes. It does nothing while MID is at 0" min="100" max="10000" default="1000" log unit="Hz" class="blue"></rotary-knob>
+        <rotary-knob data-key="low" label="LOW" title="Bass: more or less of the sound from about 90 Hz down" min="-20" max="20" unit="dB"></rotary-knob>
+        <rotary-knob data-key="comp" label="COMP" title="Compressor: makes loud and quiet parts more even" min="0" max="100" unit="%" class="violet"></rotary-knob>
+        <rotary-knob data-key="reverb" label="REVERB" title="Adds the echo of a room" min="0" max="100" unit="%" class="violet"></rotary-knob>
+        <rotary-knob data-key="pan" label="PAN" title="Moves the track to the left (-1) or the right (1)" min="-1" max="1" class="red"></rotary-knob>
+        <button data-key="hpf" title="High-pass filter: removes rumble below 80 Hz">HPF</button>
       </div>
     </section>
   </template>

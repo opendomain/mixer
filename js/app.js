@@ -80,6 +80,8 @@ async function renderSongs() {
     });
     button.append(title, info);
     button.setAttribute('aria-current', String(s.id === song?.id));
+    button.title = `Open ${s.title}. ${s.local ? 'It is stored on this device only'
+      : `${cached} of its ${s.tracks.length} tracks are downloaded. Downloaded tracks also play offline`}`;
     button.addEventListener('click', () => selectSong(s));
     const li = document.createElement('li');
     li.append(button);
@@ -218,7 +220,8 @@ function setLoop(nextSection, on) {
   engine.setLoop(on ? section ?? { start: 0, end: engine.duration } : null);
   lanes.setSelected(section, looping);
   ui.loop.setAttribute('aria-pressed', String(looping));
-  ui.loop.title = section ? `Repeat ${clock(section.start)} to ${clock(section.end)}` : 'Repeat the whole song';
+  ui.loop.title = section ? `Repeat ${clock(section.start)} to ${clock(section.end)}, on or off (L)`
+    : 'Repeat the whole song, on or off (L). To repeat a part, drag across a waveform';
 }
 
 const speedText = () => `${ui.speed.value}%`;
@@ -385,11 +388,11 @@ function updateControls() {
 function renderCredit(credit) {
   ui.credit.hidden = !credit;
   if (!credit) return;
-  const link = (textContent, href) =>
-    Object.assign(document.createElement('a'), { textContent, href, target: '_blank', rel: 'noopener' });
+  const link = (textContent, href, title) =>
+    Object.assign(document.createElement('a'), { textContent, href, title, target: '_blank', rel: 'noopener' });
   ui.credit.replaceChildren(
-    link(`“${song.title}”`, credit.url), ` by ${credit.artist}, licensed under `,
-    link(credit.license, credit.licenseUrl),
+    link(`“${song.title}”`, credit.url, 'Open the web page of this song'), ` by ${credit.artist}, licensed under `,
+    link(credit.license, credit.licenseUrl, 'Read what the license of this song allows'),
   );
 }
 

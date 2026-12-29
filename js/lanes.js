@@ -4,6 +4,14 @@ import { closedLanes, ownSections, zoomLevel } from './store.js';
 import { Strip } from './strip.js';
 import { powerOf } from './waveform.js';
 
+const WAVE_TIP = 'Click to jump. Drag to select and loop a part. Double-click clears the selection.';
+const MIX_TIPS = { // these differ from the tips for a track
+  '.fold': 'Show or hide the waveform of the full mix. The volume stays visible',
+  '.level input': 'Volume of the full mix. Double-click for 0 dB',
+  meter: 'How loud the full mix is now. Yellow is loud, and red is close to the maximum',
+  'wave-form': `The whole song, as it sounds with this mix. The lighter part is what the tracks show.\n${WAVE_TIP}`,
+};
+
 export const clock = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
 const HOLD = 3000; // ms before the tracks follow the playhead again after someone scrolled them
@@ -165,7 +173,7 @@ export class Lanes {
     const name = track ?? 'Full mix';
     el.setAttribute('aria-label', name);
     lane.fold.textContent = name;
-    lane.fold.title = `Show or hide the waveform: ${name}`;
+    lane.fold.title = `Show or hide the waveform of ${name}. The controls stay visible`;
     lane.fold.addEventListener('click', () => {
       const closed = new Set(this.#closed);
       if (!closed.delete(foldKey(lane))) closed.add(foldKey(lane));
@@ -174,12 +182,15 @@ export class Lanes {
     lane.add.setAttribute('aria-label', `Name the selected part, in ${name}`);
     lane.add.addEventListener('click', () => this.#nameSection(lane));
     lane.list.setAttribute('aria-label', `Sections of ${name}`);
+    lane.list.title = `Sections of ${name}: the parts that have a name, and numbered ones that remember a change of a control`;
     lane.list.addEventListener('wheel', e => {
       if (e.deltaX || lane.list.scrollWidth <= lane.list.clientWidth) return;
       e.preventDefault();
       lane.list.scrollLeft += e.deltaY;
     }, { passive: false });
-    if (!isMix) {
+    if (isMix) for (const [selector, tip] of Object.entries(MIX_TIPS)) el.querySelector(selector).title = tip;
+    else {
+      lane.wave.title = `${name}. Violet lines are changes of its controls.\n${WAVE_TIP} Shift and the mouse wheel scroll`;
       lane.wave.setAttribute('role', 'img'); // the keyboard needs only one of them to seek with
       lane.wave.addEventListener('wheel', e => {
         const pixels = e.deltaX || (e.shiftKey ? e.deltaY : 0);
@@ -223,7 +234,7 @@ export class Lanes {
         let title = `Loop ${clock(section.start)} to ${clock(section.end)}`;
         if (section.points) {
           const values = new Map(section.points.map(([, control, value]) => [control, value])); // the last of each
-          title += `\nSets ${[...values].map(([control, value]) => lane.strip.describe(control, value)).join(', ')}`;
+          title += `\nSets ${[...values].map(([control, value]) => lane.strip.describe(control, value)).join(', ')} when the song gets here`;
         }
         const button = createButton(section.name, title, () => this.#on.open(section));
         button.classList.toggle('remembered', Boolean(section.points));

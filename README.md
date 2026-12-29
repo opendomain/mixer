@@ -3,6 +3,8 @@
 A multitrack mixer in plain JavaScript (ES modules, no build step). Its one library, for speed and pitch, is included.
 Inspired by https://github.com/jamesfiltness/web-audio-mixer (MIT). The code here is newly written.
 
+Point at anything on the page to read what it does.
+
 ## Run
 
 Serve the folder over http(s); `file://` will not work.

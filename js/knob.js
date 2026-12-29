@@ -9,6 +9,7 @@ class RotaryKnob extends HTMLElement {
     this.log = this.hasAttribute('log');
     this.initial = Number(this.getAttribute('default') ?? 0);
     const label = this.getAttribute('label');
+    this.tip = this.title;
 
     this.dial = Object.assign(document.createElement('div'), { className: 'dial', tabIndex: 0 });
     this.dial.setAttribute('role', 'slider');
@@ -84,7 +85,7 @@ class RotaryKnob extends HTMLElement {
     this.dial.style.setProperty('--angle', `${-135 + this.#pos * 270}deg`);
     this.dial.setAttribute('aria-valuenow', v.toFixed(2));
     this.dial.setAttribute('aria-valuetext', text);
-    this.title = text;
+    this.title = `${this.getAttribute('label')} ${text}\n${this.tip}\nDrag up or down, with Shift for fine control. Double-click resets`;
   }
 }
 

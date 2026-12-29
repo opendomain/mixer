@@ -27,6 +27,8 @@ Build a multitrack audio mixer that runs entirely in the browser.
   - The full mix, and one row per track.
   - Speed and Pitch, a line for messages, the credit of the song, and short instructions.
 - The playback and mix controls are disabled until the song is loaded.
+- Everything has a tooltip that says what it does, in plain words, with the keyboard shortcut and what a double-click does.
+  Knobs also show their value, and disabled buttons say what is needed first.
 
 ### Songs
 
@@ -66,8 +68,8 @@ Build a multitrack audio mixer that runs entirely in the browser.
   - PAN, an 80 Hz high-pass filter (HPF), SOLO, MUTE, a fader and a peak meter.
 - Faders go from -60 dB, which is silent and shown as -∞, to +6 dB in steps of 0.5. Double-click sets 0 dB.
 - Several tracks can be soloed at once. MUTE wins over SOLO.
-- Knobs: drag up or down, Shift for fine control, mouse wheel, arrow keys. Double-click or Home resets. The value is in
-  the tooltip. FREQ is logarithmic.
+- Knobs: drag up or down, Shift for fine control, mouse wheel, arrow keys. Double-click or Home resets. FREQ is
+  logarithmic.
 - Signal path: high-pass filter, low, mid, high, pan, compressor, fader, master fader, limiter. The reverb is fed after
   the fader, so mutes, solos and the fader also apply to it.
 - The compressor is a one-knob control: more means a lower threshold (down to -30 dB) and a higher ratio (up to 4:1).
@@ -233,3 +235,7 @@ Short replies and housekeeping, such as deleting branches, are left out.
 **9.**
 
 > everytime the user changes a control, automtically create a new section for that track named after a 3 digit counter that increments each time. that section ends when another control is changed or the end of the track. each section remembers the control change and re-applys it when that section is hit on replays
+
+**10.**
+
+> add instructions hover over everything that describes the functionality of the item

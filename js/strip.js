@@ -86,6 +86,6 @@ export class Strip {
     const initial = defaultStrip();
     const changed = MORE.some(key => this.#values[key] !== initial[key]);
     this.#expand.classList.toggle('changed', changed);
-    this.#expand.title = changed ? 'EQ, effects and pan (changed)' : 'EQ, effects and pan';
+    this.#expand.title = `Show or hide the EQ, effects, pan and high-pass filter.${changed ? ' Green: in use now' : ''}`;
   }
 }
