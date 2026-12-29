@@ -35,6 +35,10 @@
       <button id="reset">Reset mix</button>
       <button id="remove" hidden>Remove song</button>
     </header>
+    <div id="sections" role="group" aria-label="Sections">
+      <ul id="section-list"></ul>
+      <button id="name-section" title="Drag across the waveform to choose a part of the song, then name it here">+ Name section</button>
+    </div>
     <wave-form aria-label="Position"></wave-form>
     <div id="tempo">
       <label>Speed <input id="speed" type="range" min="50" max="150" step="5" value="100"> <output id="speed-value">100%</output></label>

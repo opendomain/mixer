@@ -21,7 +21,7 @@ header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .versions button:first-child { border-radius: 6px 0 0 6px; }
 .versions button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
 #loop[aria-pressed="true"], .versions [aria-pressed="true"] { background: #23704e; }
-wave-form { display: block; height: 72px; margin-top: 12px; background: #0f1012; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: pointer; touch-action: pan-y; }
+wave-form { display: block; height: 72px; margin-top: 6px; background: #0f1012; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: pointer; touch-action: pan-y; }
 wave-form canvas { display: block; width: 100%; height: 100%; }
 #status { min-height: 1.4em; }
 #desk { display: flex; gap: 8px; align-items: flex-end; }
@@ -44,6 +44,14 @@ rotary-knob.red { --cap: #ff6b6b; }
 .level input { writing-mode: vertical-lr; direction: rtl; width: 28px; height: 100%; margin: 0; accent-color: var(--accent); }
 .level meter { width: 180px; height: 10px; rotate: -90deg; margin: 85px -85px; }
 .master { border-color: var(--accent); }
+#sections, #section-list { display: flex; flex-wrap: wrap; gap: 6px; }
+#sections { margin-top: 12px; }
+#section-list { list-style: none; margin: 0; padding: 0; }
+#section-list li { display: flex; }
+#sections button { font-size: 12px; padding: 3px 9px; }
+#section-list button:first-child:not(:last-child) { border-radius: 6px 0 0 6px; }
+#section-list button + button { border-radius: 0 6px 6px 0; margin-left: -1px; }
+#section-list [aria-pressed="true"] { background: #23704e; }
 #tempo { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 10px; }
 #tempo label { display: flex; align-items: center; gap: 8px; }
 #tempo input { width: 160px; accent-color: var(--accent); }

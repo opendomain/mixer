@@ -40,6 +40,15 @@ export const mixes = {
   remove: id => tx('mixes', 'readwrite', s => s.delete(id)),
 };
 
+// Sections that people name are kept among the mixes: a store of their own would need a database
+// upgrade, which has to wait until every open tab with an older version of the page is closed.
+const sectionsKey = id => `sections:${id}`;
+export const ownSections = {
+  get: async id => await mixes.get(sectionsKey(id)) ?? [],
+  put: (id, sections) => mixes.put(sectionsKey(id), sections),
+  remove: id => mixes.remove(sectionsKey(id)),
+};
+
 /** Returns the encoded bytes of a track, from the cache when possible. */
 export async function trackData(track) {
   if (track.blob) return track.blob.arrayBuffer();

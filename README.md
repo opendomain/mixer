@@ -34,6 +34,15 @@ For Creative Commons songs, add a `credit` object; the player shows it under the
 Drag across the waveform to choose a section and repeat it; **Loop** turns the repeat on or off.
 The waveform shows the stems you can hear, so soloing a stem shows where it plays.
 
+The buttons above the waveform are the sections of the song; click one to loop it. **+ Name section** adds the
+part you have selected. Sections added that way are stored on that device only. To give a song sections
+for everyone, list them in `songs.json`, with times in seconds:
+
+    "sections": [
+      { "name": "Intro", "start": 0, "end": 12.5 },
+      { "name": "Verse 1", "start": 12.5, "end": 41 }
+    ]
+
 ## Speed and pitch
 
 **Speed** (50 to 150%) keeps the key, and **Pitch** (up to 12 semitones either way) keeps the speed. Double-click resets.

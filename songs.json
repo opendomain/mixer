@@ -3,6 +3,10 @@
     {
       "id": "night-drive",
       "title": "Night Drive",
+      "sections": [
+        { "name": "Bars 1–4", "start": 0, "end": 9.231 },
+        { "name": "Bars 5–8", "start": 9.231, "end": 18.462 }
+      ],
       "tracks": [
         {
           "name": "Drums",
@@ -25,6 +29,10 @@
     {
       "id": "sunday-morning",
       "title": "Sunday Morning",
+      "sections": [
+        { "name": "Bars 1–4", "start": 0, "end": 11.163 },
+        { "name": "Bars 5–8", "start": 11.163, "end": 22.326 }
+      ],
       "tracks": [
         {
           "name": "Drums",
