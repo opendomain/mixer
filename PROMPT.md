@@ -343,7 +343,8 @@ Opening a link:
 - Commit each feature separately, with a clear message, on a branch. Do not push without asking.
 - Test in a real browser before each commit: compare rendered audio with the expected result, check that stems
   stay in sync, and check the layout on desktop and phone.
-- Keep the README and this file up to date.
+- With each change, update this file to match, add the request to Part 2, and check both in with the change.
+- Keep the README up to date.
 
 ---
 
@@ -434,3 +435,7 @@ The methods were those for combining two songs in a mashup: meter, tempo, key, c
 **17.**
 
 > Try to find ways to allow 2 songs to play on a phone
+
+**18.**
+
+> Always update the prompt and check in in with each change
