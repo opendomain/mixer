@@ -137,6 +137,21 @@ const tune = ({ node }, { speed, pitch }) => node.schedule({
   tonalityHz: speed === 1 ? 8000 : 0, // above this, treble keeps its character; a speed change needs all of it shifted
 });
 
+const LITE_RATE = 32000; // keeps sounds up to 16 kHz
+
+/** Louder by 3 dB, because the panner takes that off a mono signal and not off a stereo one. */
+function toMono(buffer) {
+  const { length, numberOfChannels, sampleRate } = buffer;
+  const mono = new AudioBuffer({ length, numberOfChannels: 1, sampleRate });
+  const out = mono.getChannelData(0);
+  const scale = Math.SQRT2 / numberOfChannels;
+  for (let c = 0; c < numberOfChannels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < length; i++) out[i] += data[i] * scale;
+  }
+  return mono;
+}
+
 const ONE_DECK = [{ rate: 1, pitch: 0 }];
 
 function trimStart(buffer, samples) {
@@ -385,7 +400,7 @@ export class Engine {
     const rate = c => this.decks[c.deck].rate;
     const loops = c => this.#wraps && c.buffer.duration > loopStart * rate(c);
     const looped = this.channels.map(loops); // decided before padding changes the durations
-    this.channels.forEach((c, i) => looped[i] && c.padTo(Math.round(loopEnd * rate(c) * this.ctx.sampleRate)));
+    this.channels.forEach((c, i) => looped[i] && c.padTo(Math.round(loopEnd * rate(c) * c.buffer.sampleRate)));
     // Schedule every track for the same instant: sample-accurate sync.
     this.#startedAt = this.ctx.currentTime + 0.05;
     this.#sources = this.channels.flatMap((c, i) => {
@@ -480,7 +495,10 @@ export class Engine {
     return skip ? trimStart(rendered, skip) : rendered;
   }
 
-  decode(data) {
-    return this.ctx.decodeAudioData(data);
+  /** With lite, the audio takes about a third of the memory: it is decoded at a lower sample rate, and in mono. */
+  async decode(data, lite = false) {
+    if (!lite) return this.ctx.decodeAudioData(data);
+    const buffer = await new OfflineAudioContext(2, 1, LITE_RATE).decodeAudioData(data);
+    return buffer.numberOfChannels > 1 ? toMono(buffer) : buffer;
   }
 }

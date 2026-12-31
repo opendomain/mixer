@@ -100,6 +100,7 @@ export class PairPanel {
   }
 
   #change(input) {
+    if (input.id === 'lite') return; // the app loads the songs again
     const data = this.#data;
     const deck = input.closest('[data-deck]')?.dataset.deck;
     if (deck !== undefined) {

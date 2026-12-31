@@ -206,6 +206,10 @@ A panel that is closed at first, to make the whole of one song fit another one, 
 - Changes and named sections of a track move with its song. Those of the full mix stay. Start undo again when the timing
   or match changes. Store where each song was, so that saved times can be moved when the pair is opened again.
 - Show the named sections of both songs, and optional bar sections counted as in the song that is not changed.
+- **Save memory (mono):** decode both songs at 32 kHz (on an `OfflineAudioContext`) and fold stereo to mono, 3 dB louder
+  to make up for what the panner takes off a mono signal. They play and export that way. On devices with a coarse
+  pointer, turn it on by itself when the pair would be more than 500 MB decoded, judged by the first track of each song.
+  Remember a choice the visitor makes. Hold each stem only once: replace its buffer when the song moves.
 - The pair has its own mix and settings, saved on the device. At first it has the track controls of each song's own mix.
 
 ### Waveforms and sections
@@ -316,7 +320,7 @@ Opening a link:
   `{ master, strips by track name, sections, count, version, other }`; named sections under `sections:<id>`).
 - localStorage: `mixer-closed:<id>`, `mixer-match:<id>` (for a song
   `{ song, target, bars, applied, fromBar1 }`, for a pair `{ direction, offset, bar, bars, layout, songs }`) and
-  `mixer-zoom`. The app works when storage fails.
+  `mixer-zoom` and `mixer-lite`. The app works when storage fails.
 - Cache Storage `mixer-tracks-v1` for downloaded tracks.
 
 ### App
@@ -426,3 +430,7 @@ The methods were those for combining two songs in a mashup: meter, tempo, key, c
 **16.**
 
 > Update the prompt.md file with all the new features so that using the prompt will recreate everything
+
+**17.**
+
+> Try to find ways to allow 2 songs to play on a phone

@@ -79,12 +79,17 @@ export function moveSections(sections, tracks, from, to) {
   });
 }
 
-/** The stem with silence before it, so that it starts later on the timeline. */
-export function delayed(buffer, { start, rate }) {
-  const { length, numberOfChannels, sampleRate } = buffer;
+/**
+ * The stem with silence before it, so that it starts later on the timeline. had: where it now is in the buffer, as
+ * { silence, length } in samples. The buffer is returned as it is when the silence does not change.
+ */
+export function delayed(buffer, { start, rate }, had = { silence: 0, length: buffer.length }) {
+  const { numberOfChannels, sampleRate } = buffer;
   const silence = Math.round(start * rate * sampleRate);
-  if (!silence) return buffer;
-  const result = new AudioBuffer({ length: length + silence, numberOfChannels, sampleRate });
-  for (let c = 0; c < numberOfChannels; c++) result.copyToChannel(buffer.getChannelData(c), c, silence);
+  if (silence === had.silence && buffer.length === silence + had.length) return buffer; // also without silence at the end
+  const result = new AudioBuffer({ length: had.length + silence, numberOfChannels, sampleRate });
+  for (let c = 0; c < numberOfChannels; c++) {
+    result.copyToChannel(buffer.getChannelData(c).subarray(had.silence, had.silence + had.length), c, silence);
+  }
   return result;
 }

@@ -9,7 +9,7 @@ import { MatchPanel } from './match-panel.js';
 import { PairPanel } from './pair-panel.js';
 import { delayed, findPair, makePair, moveSections, partSections, trackName } from './pair.js';
 import { encodeWav } from './wav.js';
-import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache, matches } from './store.js';
+import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache, matches, liteAudio } from './store.js';
 
 const $ = selector => document.querySelector(selector);
 const ui = {
@@ -43,7 +43,8 @@ let engine;
 let match;        // the panel that matches the song to another
 let bars = [];    // parts of equal length, from that panel
 let pairPanel;    // the panel for a second song
-let stems = [];   // the tracks as decoded; a second song that starts later is loaded with silence before it
+let spans = [];   // where each track is in its buffer, { silence, length }: a later song has silence before it
+let lite = false; // whether the pair on screen was loaded in less memory
 let library = [];
 let song = null;
 let mix = null;   // { master, strips[], sections[], count } of the version on screen; for the last two see automation.js
@@ -121,7 +122,8 @@ async function selectSong(next, { shared, note = '' } = {}) {
   match.open(null);
   pairPanel.open(null);
   bars = [];
-  stems = [];
+  spans = [];
+  lite = false;
   updateControls();
   renderSongs();
 
@@ -131,13 +133,15 @@ async function selectSong(next, { shared, note = '' } = {}) {
     // temporary buffers, and doing every track at once can exhaust memory.
     const downloads = next.tracks.map(trackData);
     downloads.forEach(d => d.catch(() => {})); // failures are reported by the await below
+    if (next.pair) lite = liteAudio.get() ?? await isLarge(next, downloads);
+    $('#lite').checked = lite;
     const buffers = [];
     let started = 0;
     let done = 0;
     const decodeNext = async () => {
       while (started < downloads.length && id === loadId) {
         const i = started++;
-        buffers[i] = await engine.decode(await downloads[i]);
+        buffers[i] = await engine.decode(await downloads[i], lite);
         if (id === loadId) say(`Loading ${++done} of ${downloads.length}…`);
       }
     };
@@ -146,10 +150,10 @@ async function selectSong(next, { shared, note = '' } = {}) {
     if (next.pair && !shared) saved ??= await startingMix(next);
     if (id !== loadId) return;
 
-    stems = buffers;
+    spans = buffers.map(b => ({ silence: 0, length: b.length }));
     // With two versions of their own, a visitor keeps them, and their timing, until they change something.
     pairPanel.open(next, shared?.two, Boolean(saved?.other));
-    place();
+    place(buffers);
     if (next.pair && pairPanel.savedDecks) {
       const move = list => moveSections(list, next.tracks, pairPanel.savedDecks, pairPanel.decks);
       saved = saved && { ...saved, sections: move(saved.sections), other: saved.other && { ...saved.other, sections: move(saved.other.sections) } };
@@ -185,11 +189,30 @@ async function selectSong(next, { shared, note = '' } = {}) {
   renderSongs();
 }
 
+const PHONE_BUDGET = 500e6; // bytes of decoded audio that a phone or tablet is trusted with
+
+/** Whether two songs are too much for a phone as they are. Judged by the length of the first track of each. */
+async function isLarge({ parts, tracks }, downloads) {
+  if (!matchMedia('(pointer: coarse)').matches) return false;
+  let bytes = 0;
+  for (const [deck, part] of parts.entries()) {
+    const first = await downloads[tracks.findIndex(t => t.deck === deck)];
+    const { duration } = await engine.decode(first.slice(0), true); // a copy, because decoding empties it
+    bytes += part.tracks.length * duration * engine.ctx.sampleRate * 2 * Float32Array.BYTES_PER_ELEMENT;
+  }
+  return bytes > PHONE_BUDGET;
+}
+
 /** Puts the tracks in the engine and on screen, each song at its place on the timeline. */
-function place() {
+function place(loaded = engine.channels.map(c => c.buffer)) {
   const decks = song.pair ? pairPanel.decks : undefined;
   const deckOf = song.tracks.map(t => t.deck ?? 0);
-  const buffers = decks ? stems.map((buffer, i) => delayed(buffer, decks[deckOf[i]])) : stems;
+  // Each buffer replaces the one before it, so that a moved song is not held twice.
+  const buffers = decks ? loaded.map((buffer, i) => {
+    const placed = delayed(buffer, decks[deckOf[i]], spans[i]);
+    spans[i].silence = Math.round(decks[deckOf[i]].start * decks[deckOf[i]].rate * buffer.sampleRate);
+    return placed;
+  }) : loaded;
   if (decks) song.sections = partSections(song, decks);
   engine.load(buffers, deckOf, decks);
   lanes.load(buffers, engine.duration, deckOf.map(d => decks?.[d].rate));
@@ -575,7 +598,8 @@ async function main() {
     },
     arrange,
     grid: showGrid,
-    buffers: deck => stems.filter((_, i) => (song.tracks[i].deck ?? 0) === deck),
+    buffers: deck => engine.channels.flatMap(({ buffer }, i) => // without the silence before them
+      ((song.tracks[i].deck ?? 0) === deck ? [delayed(buffer, { start: 0, rate: 1 }, spans[i])] : [])),
   });
   ui.play.addEventListener('click', togglePlay);
   ui.stop.addEventListener('click', () => engine.stop());
@@ -592,6 +616,10 @@ async function main() {
     slider.addEventListener('change', apply); // on release, because a change restarts the stems
     slider.addEventListener('dblclick', () => { slider.value = slider.defaultValue; apply(); });
   }
+  $('#lite').addEventListener('change', e => {
+    liteAudio.put(e.target.checked);
+    selectSong(song); // to decode it again
+  });
   ui.files.addEventListener('change', async () => {
     await importSong(ui.files.files);
     ui.files.value = '';
