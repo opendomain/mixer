@@ -10,7 +10,8 @@ const $ = selector => document.querySelector(selector);
 export class PairPanel {
   #on;
   #pair = null;
-  #data; // { direction, offset, bar, bars, layout }
+  #data; // { direction, offset, bar, bars, layout, songs }
+  #hold = false; // settings from a link are not stored until the visitor changes something
   #infos;
 
   /** on: { second(id or ''), arrange(), grid(), buffers(deck) } */
@@ -38,19 +39,27 @@ export class PairPanel {
     this.root.hidden = !first;
   }
 
-  /** Shows the settings of a pair, or nothing for a single song. */
-  open(pair) {
+  /**
+   * Shows the settings of a pair, or nothing for a single song. linked: those of a shared link, which replace the stored
+   * ones. With hold, they are not stored before commit().
+   */
+  open(pair, linked, hold = false) {
     this.#pair = pair?.pair ? pair : null;
     $('#pair-settings').hidden = !this.#pair;
     if (!this.#pair) return;
-    const saved = matches.get(pair.id);
-    this.#infos = pair.parts.map(infoOf);
+    const stored = matches.get(pair.id);
+    // The times in the stored mix belong to the stored layout, also when the settings come from a link.
+    const saved = linked ? { ...linked, layout: stored?.layout } : stored;
+    this.#hold = hold;
+    // A link brings what its sender knew of the songs, for this pair only.
+    this.#infos = pair.parts.map((song, i) => (saved?.songs?.[i] ? cleanInfo(saved.songs[i]) : infoOf(song)));
     this.#data = {
       direction: ['2to1', '1to2'].includes(saved?.direction) ? saved.direction : 'none',
       offset: clean(saved?.offset, 0, [-3600, 3600]),
       bar: clean(saved?.bar, 1, [1, 999]),
       bars: [4, 8, 16].includes(saved?.bars) ? saved.bars : 0,
       layout: Array.isArray(saved?.layout) ? saved.layout : undefined,
+      songs: saved?.songs && this.#infos,
     };
     this.#show();
   }
@@ -67,7 +76,23 @@ export class PairPanel {
   /** Call when the times of the mix belong to the current decks. */
   keep() {
     this.#data.layout = this.decks.map(({ start, rate }) => ({ start, rate }));
-    matches.put(this.#pair.id, this.#data);
+    this.#store();
+  }
+
+  /** Call when the visitor changes something. */
+  commit() {
+    this.#hold = false;
+    if (this.#pair) this.keep();
+  }
+
+  /** What a link needs to set up these two songs in the same way. */
+  get shared() {
+    const { direction, offset, bar, bars } = this.#data;
+    return { direction, offset, bar, bars, songs: this.#infos };
+  }
+
+  #store() {
+    if (!this.#hold) matches.put(this.#pair.id, this.#data);
   }
 
   grid(duration) {
@@ -85,7 +110,7 @@ export class PairPanel {
     else if (input.id === 'entry') data.bar = clean(Math.round(input.valueAsNumber), 1, [1, 999]);
     else if (input.id === 'pair-bars') {
       data.bars = Number(input.value);
-      matches.put(this.#pair.id, data);
+      this.#store();
       this.#on.grid();
       return;
     }
@@ -113,6 +138,7 @@ export class PairPanel {
     const song = this.#pair.parts[deck];
     this.#infos[deck] = cleanInfo({ ...this.#infos[deck], ...values });
     matches.put(song.id, { ...matches.get(song.id), song: this.#infos[deck] });
+    if (this.#data.songs) this.#data.songs = this.#infos;
   }
 
   #changed() {

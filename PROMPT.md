@@ -124,7 +124,10 @@ Build a multitrack audio mixer that runs entirely in the browser.
   unshifted song by the latency of the shifter, so that both stay in time. The global sliders apply to both.
 - Move changes and named sections of a track with its song. Start undo again when the timing or match changes.
 - Show the named sections of both songs, optional bar sections of the unchanged song, and both credits.
-- Save the pair's mix and timing on the device, starting from the track controls of each song. No link sharing.
+- Save the pair's mix and timing on the device, starting from the track controls of each song.
+- Share the pair by link when neither song is imported: add the timing, match and what is known of both songs as
+  `two=<data>`. Use them for this pair only, do not overwrite what the visitor knows of each song, and store nothing
+  from the link while the visitor's two versions are being kept.
 
 ### Waveforms and sections
 
@@ -295,3 +298,7 @@ The methods were those for combining two songs in a mashup: meter, tempo, key, c
 
 > Now update mixer to allow for 2 songs to play at the same time - each with multiple tracks.
 > The overall timescale may need to be adjusted so one song starts before the other.  Update the match song ability to match from song1 to song2 or the other way around.
+
+**15.**
+
+> Update the ability to share mix for both songs

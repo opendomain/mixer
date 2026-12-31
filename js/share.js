@@ -184,14 +184,20 @@ const parameters = hash => new URLSearchParams(hash.slice(1));
 
 export const hasMix = hash => parameters(hash).has('mix');
 
-/** The mix is as elsewhere, but its sections have an end, and include those that people named. */
+/**
+ * The mix is as elsewhere, but its sections have an end, and include those that people named. For two songs, mix.two has
+ * their timing and match, which goes in the link as two=<data>.
+ */
 export async function toHash(song, mix) {
   const data = await convert(write(song, mix), new CompressionStream('deflate')); // has a checksum to find damage
-  return `#${new URLSearchParams({ song: song.title, mix: toBase64(data) })}`;
+  const hash = new URLSearchParams({ song: song.title, mix: toBase64(data) });
+  if (mix.two) hash.set('two', toBase64(new TextEncoder().encode(JSON.stringify(mix.two))));
+  return `#${hash}`;
 }
 
 /**
- * Returns { title, mix }, where the mix is { id, master, strips, sections, count, named }, or null if the link is damaged.
+ * Returns { title, mix }, where the mix is { id, master, strips, sections, count, named, two }, or null if the link is
+ * damaged. The values in two are checked by the panel for two songs.
  * Anyone can edit a link, so its values are checked: the sections by cleanSections() and cleanNamed(), once the song is
  * loaded.
  */
@@ -202,6 +208,8 @@ export async function fromHash(hash) {
     const mix = title === null ? JSON.parse(new TextDecoder().decode(bytes)) // an old link
       : read(await convert(bytes, new DecompressionStream('deflate')));
     const { id, master, strips, sections, count, named } = mix;
+    const extra = parameters(hash).get('two');
+    const two = extra ? JSON.parse(new TextDecoder().decode(fromBase64(extra))) : undefined;
     return {
       title,
       mix: {
@@ -211,6 +219,7 @@ export async function fromHash(hash) {
         sections,
         count,
         named,
+        two,
       },
     };
   } catch (error) {

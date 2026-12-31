@@ -11,6 +11,15 @@ export const makePair = (first, second) => ({
   sections: [],
 });
 
+/** The pair of songs with this id or title, or undefined. */
+export function findPair(songs, key, value) {
+  for (const first of songs) {
+    const second = songs.find(s => s !== first && makePair(first, s)[key] === value);
+    if (second) return makePair(first, second);
+  }
+  return undefined;
+}
+
 export const trackName = (deck, name) => `${deck + 1} · ${name}`;
 
 /**

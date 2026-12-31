@@ -117,8 +117,10 @@ Choose a **Second song** to play it at the same time as the one that is open. Ev
 - Changes and named sections on a track move along with their song. Changes on the full mix stay where they are.
   Moving a song or changing the match starts the undo steps again.
 
-The pair has its own mix, saved on your device; at first it has the track controls that each song was left with. It
-cannot be shared by link. Both songs are held in memory, so two long multitracks may be too much for a phone.
+The pair has its own mix, saved on your device; at first it has the track controls that each song was left with.
+**Share mix** works when both songs are in `songs.json`: the link also has the timing, the match and the BPM, key,
+meter and bar 1 of both. They replace the visitor's timing and match for that pair; a visitor who has two versions of
+their own keeps everything until they change something. Both songs are held in memory, so two long multitracks may be too much for a phone.
 Choose **none** to go back to one song.
 
 ## Effects

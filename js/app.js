@@ -7,7 +7,7 @@ import { Engine, FLOOR_DB, clean, cleanStrip, defaultStrip } from './engine.js';
 import { MIN_SECTION, Score, cleanNamed, cleanSections, isSameSection, rememberChange } from './automation.js';
 import { MatchPanel } from './match-panel.js';
 import { PairPanel } from './pair-panel.js';
-import { delayed, makePair, moveSections, partSections, trackName } from './pair.js';
+import { delayed, findPair, makePair, moveSections, partSections, trackName } from './pair.js';
 import { encodeWav } from './wav.js';
 import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache, matches } from './store.js';
 
@@ -143,11 +143,12 @@ async function selectSong(next, { shared, note = '' } = {}) {
     };
     await Promise.all([decodeNext(), decodeNext()]);
     let [saved, ownNamed] = await Promise.all([mixes.get(next.id), ownSections.get(next.id)]);
-    if (next.pair) saved ??= await startingMix(next);
+    if (next.pair && !shared) saved ??= await startingMix(next);
     if (id !== loadId) return;
 
     stems = buffers;
-    pairPanel.open(next);
+    // With two versions of their own, a visitor keeps them, and their timing, until they change something.
+    pairPanel.open(next, shared?.two, Boolean(saved?.other));
     place();
     if (next.pair && pairPanel.savedDecks) {
       const move = list => moveSections(list, next.tracks, pairPanel.savedDecks, pairPanel.decks);
@@ -158,11 +159,17 @@ async function selectSong(next, { shared, note = '' } = {}) {
     version = saved?.version === 'B' ? 'B' : 'A';
     versions = { [version]: new MixHistory(unpack(saved)) };
     if (saved?.other) versions[otherThan(version)] = new MixHistory(unpack(saved.other));
-    if (shared) note = addShared(shared, Boolean(saved));
+    if (shared) {
+      note = addShared(shared, Boolean(saved));
+      if (next.pair && saved) note += ' The timing and match of the two songs are now those of the link.';
+    }
     showMix();
     if (next.pair) {
-      pairPanel.keep();
-      save(); // the stored times must go with what was just kept
+      if (!tentative) { // the stored times and the stored layout change together
+        pairPanel.keep();
+        save();
+        saveNamed();
+      }
       showGrid();
       await setTempo(1, 0); // loads what the match needs
     } else match.open(next, engine.duration, library);
@@ -201,9 +208,9 @@ async function arrange() {
   named = move(named);
   pairPanel.keep();
   setLoop(null, false);
-  showGrid();
   showMix();
-  save();
+  showGrid();
+  keep();
   saveNamed();
   await setTempo(engine.tempo.speed, engine.tempo.pitch);
 }
@@ -369,6 +376,7 @@ function changed(control) {
 /** Saves a change. The page then no longer shows what is in the link. */
 function keep() {
   if (tentative) saveNamed(); // those from the link
+  if (song.pair) pairPanel.commit();
   tentative = false;
   clearLink();
   save();
@@ -465,7 +473,8 @@ async function importDrop(drop) {
 
 async function shareMix() {
   const url = new URL(location.href);
-  const link = toHash(song, { ...mix, sections: [...score.sections, ...named] }).then(hash => {
+  const two = song.pair ? pairPanel.shared : undefined;
+  const link = toHash(song, { ...mix, sections: [...score.sections, ...named], two }).then(hash => {
     url.hash = hash;
     return url.href;
   });
@@ -476,7 +485,7 @@ async function shareMix() {
     const { length } = await link;
     say(length > LONG_LINK
       ? `Link copied. It is ${length} characters long, because of the changes in the mix. Some apps cut off long links.`
-      : 'Link copied. It opens this song with your current mix and all sections.');
+      : `Link copied. It opens ${song.pair ? 'both songs, with their timing and match,' : 'this song with'} your current mix and all sections.`);
   } catch {
     prompt('Copy this link to share your mix:', await link);
   }
@@ -489,7 +498,8 @@ async function openLink() {
   const { title, mix: shared } = await fromHash(hash);
   if (location.hash !== hash) return ''; // the visitor went on
   const songs = library.filter(s => !s.local);
-  const target = songs.find(s => s.id === shared?.id) ?? songs.find(s => s.title === title);
+  const target = songs.find(s => s.id === shared?.id) ?? findPair(songs, 'id', shared?.id)
+    ?? songs.find(s => s.title === title) ?? findPair(songs, 'title', title);
   if (!target) return 'Could not open the shared mix: the link is damaged, or its song is no longer here.';
   await selectSong(target, shared ? { shared }
     : { note: 'Could not open the shared mix: the link is damaged or cut off. Its song opened without it.' });
@@ -506,9 +516,10 @@ function clearLink() {
 function updateControls() {
   const ready = Boolean(mix);
   ui.export.disabled = !ready || exporting;
-  ui.share.disabled = !ready || Boolean(song.local || song.pair);
-  ui.share.title = song?.local || song?.pair
-    ? 'Songs added on this device, and two songs together, cannot be shared by link' : 'Copy a link to this song with your mix and all sections';
+  const onDevice = Boolean(song?.local || song?.parts?.some(s => s.local));
+  ui.share.disabled = !ready || onDevice;
+  ui.share.title = onDevice
+    ? 'Songs added on this device cannot be shared by link' : 'Copy a link to this song or pair with your mix and all sections';
   for (const el of [ui.play, ui.stop, ui.loop, ui.speed, ui.pitch, ui.reset]) el.disabled = !ready;
   ui.remove.hidden = !song?.local;
   updateVersions();
