@@ -74,6 +74,14 @@ export const closedLanes = {
   remove: id => writePreference(closedKey(id), null),
 };
 
+/** What a song is, and what it is matched to, per song. */
+const matchKey = id => `mixer-match:${id}`;
+export const matches = {
+  get: id => readPreference(matchKey(id)),
+  put: (id, match) => writePreference(matchKey(id), match),
+  remove: id => writePreference(matchKey(id), null),
+};
+
 /** How much of the tracks to show, as chosen in the page. */
 export const zoomLevel = {
   get: () => readPreference('mixer-zoom'),

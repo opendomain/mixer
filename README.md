@@ -84,10 +84,26 @@ seconds, and with the name of a `track` if they belong to one:
 ## Speed and pitch
 
 **Speed** (50 to 150%) keeps the key, and **Pitch** (up to 12 semitones either way) keeps the speed. Double-click resets.
-They apply to exports, but are not part of the saved mix or of links, and go back to normal when you open a song.
+They apply to exports, but are not part of the saved mix or of links, and go back to normal when you open a song,
+unless the song has a match that is on.
 
 The stems play at the chosen speed, and a single pitch shifter on the whole mix corrects the key.
 It is loaded when first used, and bypassed at 100% and 0 semitones.
+
+## Match to another song
+
+Open **Match to another song** to make a whole song fit a second one, for example for a mashup.
+
+- **This song:** its BPM, key, meter and where bar 1 starts. Type them in from a chart, or use **Estimate from audio**.
+  The estimate can be off: check the BPM for half or double, and the key by ear.
+- **Make it fit:** the BPM, key and meter of the other song, typed in or copied from a song in the list.
+- **Apply match** sets speed and pitch. A tempo may be counted in half or double time when that needs less change, and
+  a major key is matched to its relative minor. The match is remembered on this device for each song.
+- **Bar sections** marks every 4, 8 or 16 bars from bar 1, to loop phrases. **Export from bar 1** makes the WAV start
+  on the downbeat, so that two exports line up when you put them together.
+
+The meter and the chords stay as recorded: the panel warns when the meters do not fit, and looping the parts is the way
+to compare the chords. These settings are not part of the saved mix or of links.
 
 ## Effects
 
@@ -143,6 +159,8 @@ The stems in `audio/a-spatial-voyage-from-a-to-b/` are the original files, renam
 | File | Purpose |
 |---|---|
 | js/engine.js | Web Audio graph and transport |
+| js/match.js | Tempo, key and bar sums, and estimates from the audio |
+| js/match-panel.js | The panel that matches a song to another |
 | js/meter-worklet.js | AudioWorklet peak meter |
 | js/lanes.js | The rows of the full mix and the tracks: waveforms, scrolling and sections |
 | js/strip.js | The controls in a row |

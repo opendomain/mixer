@@ -35,6 +35,7 @@ export class Lanes {
   #powers = null;  // per track, once the audio is loaded
   #named = [];     // sections that people named, { name, start, end, track }; no track means the full mix
   #remembered = []; // sections with changes of the controls, see automation.js
+  #bars = [];       // parts of the full mix of equal length, see match.js
   #closed = new Set();
   #selected = null; // { start, end }
   #start = 0;       // of the part of the tracks in view, in seconds
@@ -68,6 +69,7 @@ export class Lanes {
     this.#powers = null;
     this.#named = [];
     this.#remembered = [];
+    this.#bars = [];
     this.#closed = song ? closedLanes.get(song.id) : new Set();
     this.#lanes = song ? [undefined, ...song.tracks.map(t => t.name)].map(track => this.#create(track)) : [];
     this.#root.replaceChildren(...this.#lanes.map(lane => lane.el));
@@ -82,7 +84,8 @@ export class Lanes {
   }
 
   /** Shows the sections of a score and the named ones, and what the full mix sounds like. */
-  setMix(score, named) {
+  setMix(score, named, bars = []) {
+    this.#bars = bars;
     this.#remembered = score.sections;
     this.#named = named;
     this.#lanes[0].wave.setStems(this.#powers, seconds => score.at(seconds).gains);
@@ -227,7 +230,11 @@ export class Lanes {
 
   /** Lists the sections in songs.json, those that people named and those with changes, in the order of the song. */
   #renderSections() {
-    const all = [...this.#song.sections ?? [], ...this.#named, ...this.#remembered]
+    const listed = [...this.#song.sections ?? [], ...this.#named];
+    // A bar section is left out where the full mix already has a name for that part.
+    const bars = this.#bars.filter(bar => !listed.some(s => s.track === undefined
+      && Math.abs(s.start - bar.start) < 0.05 && Math.abs(s.end - bar.end) < 0.05));
+    const all = [...listed, ...bars, ...this.#remembered]
       .sort((a, b) => a.start - b.start || a.end - b.end);
     for (const lane of this.#lanes) {
       lane.buttons = all.filter(s => s.track === lane.track).map(section => {

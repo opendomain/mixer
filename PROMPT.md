@@ -98,7 +98,21 @@ Build a multitrack audio mixer that runs entirely in the browser.
     go back to normal.
   - Account for its delay in the playhead and in exports, and make the EQ frequencies follow the speed.
   - They are not part of the mix: they are not saved, shared or reset with it.
-- Speed, pitch and loops go back to normal when another song is opened.
+- Speed, pitch and loops go back to normal when another song is opened, unless that song has a match that is on.
+
+### Match to another song
+
+- A panel that is closed at first, to make the whole of one song fit another one, as for a mashup.
+- For this song: BPM, key, meter (4/4, 3/4, 6/8 or 12/8) and the time of bar 1, typed in, taken from `songs.json`
+  (`"match": { "bpm": 104, "key": "Am", "meter": "4/4" }`) or estimated from the audio. Leave drum tracks out of the
+  key estimate. For the other song: BPM, key and meter, typed in or copied from a song in the list.
+- **Apply match** sets speed and pitch. Count the target in half or double time (also triplets with 6/8 and 12/8) when
+  that needs less change. Shift the key by -6 to +5 semitones so that the notes agree; major and minor stay, so they
+  meet as relatives. Moving a speed or pitch slider, or **Turn off**, ends the match.
+- Say in plain words what is changed, and warn about large changes and meters that do not fit. Meter and chords are
+  never changed.
+- Optional sections of the full mix every 4, 8 or 16 bars from bar 1, and an export that starts at bar 1.
+- Keep all this on the device for each song. It is not part of the mix or of links.
 
 ### Waveforms and sections
 
@@ -258,3 +272,9 @@ Short replies and housekeeping, such as deleting branches, are left out.
 **12.**
 
 > the share mix should include the song title and all the sections data after a hash in the URL.  if a user opens up a link with the section data after the hash, recreate the section data for each track.  the section data contains all the data needed to recreate it such as the track number, the new control setting, the startand end time, etc.  find a good encoding method.  the session data is also saved per song.  If a user changes a song to play, then that song's session data is loaded
+
+**13.**
+
+> Update the mixer app with the ability to change the whole mix result of one song in the methods identified
+
+The methods were those for combining two songs in a mashup: meter, tempo, key, chords, phrasing and arrangement.

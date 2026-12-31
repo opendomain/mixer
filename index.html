@@ -54,9 +54,38 @@
     </div>
     <div id="lanes"></div>
     <div id="tempo">
-      <label title="Play slower or faster, at the same pitch. It changes when you let go. Double-click for 100%">Speed <input id="speed" type="range" min="50" max="150" step="5" value="100"> <output id="speed-value">100%</output></label>
+      <label title="Play slower or faster, at the same pitch. It changes when you let go. Double-click for 100%">Speed <input id="speed" type="range" min="50" max="150" step="1" value="100"> <output id="speed-value">100%</output></label>
       <label title="Make the song higher or lower, at the same speed. 12 semitones are an octave. It changes when you let go. Double-click for 0">Pitch <input id="pitch" type="range" min="-12" max="12" step="1" value="0"> <output id="pitch-value">0 semitones</output></label>
     </div>
+    <details id="match" hidden>
+      <summary title="Change the speed, key and bars of the whole song so that it fits another one">Match to another song</summary>
+      <fieldset>
+        <legend>This song</legend>
+        <label title="Beats per minute. In 6/8 and 12/8, count 2 and 4 beats in a bar">BPM <input type="number" min="20" max="400" step="0.1" data-of="song" data-field="bpm"></label>
+        <label>Key <select data-of="song" data-field="key"><option value="">unknown</option></select></label>
+        <label title="How the beats are counted">Meter <select data-of="song" data-field="meter"><option value="">unknown</option></select></label>
+        <label title="Where the first bar starts, in seconds">Bar 1 at <input type="number" min="0" step="0.01" data-of="song" data-field="downbeat"> s</label>
+        <button id="match-here" title="Bar 1 starts where the playhead is">Set at playhead</button>
+        <button id="match-detect" title="Guess the BPM, key and first beat. Check them by ear: the BPM can be half or double, and the key a related one">Estimate from audio</button>
+      </fieldset>
+      <fieldset>
+        <legend>Make it fit</legend>
+        <label title="Copy the values of a song in the list whose BPM is known">Copy from <select id="match-from"></select></label>
+        <label>BPM <input type="number" min="20" max="400" step="0.1" data-of="target" data-field="bpm"></label>
+        <label>Key <select data-of="target" data-field="key"><option value="">keep</option></select></label>
+        <label>Meter <select data-of="target" data-field="meter"><option value="">unknown</option></select></label>
+      </fieldset>
+      <ul id="match-report" aria-live="polite"></ul>
+      <p>
+        <button id="match-apply" title="Change the speed and pitch of the whole mix to fit. It is remembered for this song">Apply match</button>
+        <button id="match-off" title="Go back to the normal speed and pitch">Turn off</button>
+        <label title="Mark the song in parts of equal length from bar 1, as sections of the full mix that you can loop">Bar sections <select id="match-bars">
+          <option value="0">off</option><option value="4">every 4 bars</option><option value="8">every 8 bars</option><option value="16">every 16 bars</option>
+        </select></label>
+        <label title="Leave out what comes before bar 1, so that the exported file starts on the downbeat"><input id="match-bar1" type="checkbox"> Export from bar 1</label>
+      </p>
+      <p class="hint">Chords and meter stay as recorded. To check the chords, loop the same kind of part in both songs.</p>
+    </details>
     <p id="status" role="status"></p>
     <p id="credit" class="hint" hidden></p>
 

@@ -5,8 +5,9 @@ import { MixHistory } from './history.js';
 import { fromHash, hasMix, toHash } from './share.js';
 import { Engine, FLOOR_DB, clean, cleanStrip, defaultStrip } from './engine.js';
 import { MIN_SECTION, Score, cleanNamed, cleanSections, isSameSection, rememberChange } from './automation.js';
+import { MatchPanel } from './match-panel.js';
 import { encodeWav } from './wav.js';
-import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache } from './store.js';
+import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache, matches } from './store.js';
 
 const $ = selector => document.querySelector(selector);
 const ui = {
@@ -37,6 +38,8 @@ const lanes = new Lanes($('#lanes'), $('#lane-template'), view, {
 });
 
 let engine;
+let match;        // the panel that matches the song to another
+let bars = [];    // parts of equal length, from that panel
 let library = [];
 let song = null;
 let mix = null;   // { master, strips[], sections[], count } of the version on screen; for the last two see automation.js
@@ -110,6 +113,8 @@ async function selectSong(next, { shared, note = '' } = {}) {
   lanes.open(song);
   setLoop(null, false);
   setTempo(1, 0);
+  match.open(null);
+  bars = [];
   updateControls();
   renderSongs();
 
@@ -141,6 +146,7 @@ async function selectSong(next, { shared, note = '' } = {}) {
     if (saved?.other) versions[otherThan(version)] = new MixHistory(unpack(saved.other));
     if (shared) note = addShared(shared, Boolean(saved));
     showMix();
+    match.open(next, engine.duration, library);
     say(note);
   } catch (error) {
     console.error(error);
@@ -232,7 +238,7 @@ function updateVersions() {
 function applyMix() {
   score = new Score(mix, trackNames(), engine.duration);
   engine.setMix(score);
-  lanes.setMix(score, named);
+  lanes.setMix(score, named, bars);
   showControls();
 }
 
@@ -306,7 +312,7 @@ function keep() {
 
 function setNamed(sections) {
   named = sections;
-  lanes.setMix(score, named);
+  lanes.setMix(score, named, bars);
   if (!tentative) clearLink();
   saveNamed();
 }
@@ -366,7 +372,8 @@ async function exportMix() {
   say('Exporting…');
   let message = '';
   try {
-    const blob = encodeWav(await engine.render(score));
+    const from = match.exportFrom / speed; // read now, because the song can change during the export
+    const blob = encodeWav(await engine.render(score, from));
     const href = URL.createObjectURL(blob);
     const download = `${title.replace(/[\\/:*?"<>|]/g, '_')}.wav`;
     Object.assign(document.createElement('a'), { href, download }).click();
@@ -475,11 +482,26 @@ const togglePlay = () => (engine.playing ? engine.pause() : engine.play());
 async function main() {
   engine = await Engine.create();
 
+  match = new MatchPanel({
+    tempo: setTempo,
+    phrases(sections) {
+      bars = sections;
+      if (score) lanes.setMix(score, named, bars);
+    },
+    buffers: () => engine.channels.map(c => c.buffer),
+    playhead: () => engine.position,
+  });
   ui.play.addEventListener('click', togglePlay);
   ui.stop.addEventListener('click', () => engine.stop());
   ui.loop.addEventListener('click', () => setLoop(section, !looping));
   for (const slider of [ui.speed, ui.pitch]) {
-    const apply = () => setTempo(ui.speed.valueAsNumber / 100, ui.pitch.valueAsNumber);
+    const apply = () => {
+      match.release();
+      // A matched speed has more decimals than the slider shows. Keep it when only the pitch changes.
+      const { speed } = engine.tempo;
+      const shown = ui.speed.valueAsNumber;
+      setTempo(Math.round(speed * 100) === shown ? speed : shown / 100, ui.pitch.valueAsNumber);
+    };
     slider.addEventListener('input', showTempo);
     slider.addEventListener('change', apply); // on release, because a change restarts the stems
     slider.addEventListener('dblclick', () => { slider.value = slider.defaultValue; apply(); });
@@ -514,6 +536,9 @@ async function main() {
     lanes.open(null);
     setLoop(null, false);
     setTempo(1, 0);
+    match.open(null);
+    bars = [];
+    matches.remove(id);
     closedLanes.remove(id);
     await Promise.all([localSongs.remove(id), mixes.remove(id), ownSections.remove(id)]);
     updateControls();
@@ -534,7 +559,7 @@ async function main() {
       return;
     }
     if (e.code === 'Space') {
-      if (e.target.closest('button, input, select, label, .dial')) return;
+      if (e.target.closest('button, input, select, summary, label, .dial')) return;
       e.preventDefault();
       togglePlay();
     } else if (e.key === 'l' && !e.repeat) setLoop(section, !looping);

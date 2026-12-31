@@ -399,7 +399,7 @@ export class Engine {
   }
 
   /** Renders the whole song with a score and the current tempo, faster than real time. */
-  async render(score) {
+  async render(score, from = 0) { // from: seconds of the result to leave out at its start
     const { sampleRate } = this.ctx;
     const { tempo, duration } = this;
     const buffers = this.channels.map(c => c.buffer); // now, because the song can change while the shifter loads
@@ -429,7 +429,8 @@ export class Engine {
       applyState(score.at(time), target, time / tempo.speed);
     }
     const rendered = await ctx.startRendering();
-    return lead ? trimStart(rendered, lead) : rendered;
+    const skip = lead + Math.min(Math.round(from * sampleRate), length - lead - 1);
+    return skip ? trimStart(rendered, skip) : rendered;
   }
 
   decode(data) {

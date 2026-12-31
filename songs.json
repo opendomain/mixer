@@ -3,6 +3,7 @@
     {
       "id": "night-drive",
       "title": "Night Drive",
+      "match": { "bpm": 104, "key": "Am", "meter": "4/4" },
       "sections": [
         { "name": "Bars 1–4", "start": 0, "end": 9.231 },
         { "name": "Bars 5–8", "start": 9.231, "end": 18.462 }
@@ -29,6 +30,7 @@
     {
       "id": "sunday-morning",
       "title": "Sunday Morning",
+      "match": { "bpm": 86, "key": "C", "meter": "4/4" },
       "sections": [
         { "name": "Bars 1–4", "start": 0, "end": 11.163 },
         { "name": "Bars 5–8", "start": 11.163, "end": 22.326 }

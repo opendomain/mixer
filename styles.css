@@ -85,3 +85,12 @@ body.dropping::after { content: "Drop the track files to add a song"; position: 
   body { grid-template-columns: minmax(0, 1fr); }
   aside { border-right: 0; border-bottom: 1px solid var(--line); }
 }
+#match { margin-top: 10px; }
+#match summary { cursor: pointer; }
+#match fieldset, #match p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+#match fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 8px 0 0; min-width: 0; }
+#match input[type="number"], #match select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; max-width: 100%; }
+#match input[type="number"] { width: 80px; }
+#match-report { list-style: none; padding: 0; color: #e0b040; }
+#match-report .good { color: var(--accent); }
+#match-apply[aria-pressed="true"] { background: #23704e; }
