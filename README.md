@@ -120,9 +120,15 @@ Choose a **Second song** to play it at the same time as the one that is open. Ev
 The pair has its own mix, saved on your device; at first it has the track controls that each song was left with.
 **Share mix** works when both songs are in `songs.json`: the link also has the timing, the match and the BPM, key,
 meter and bar 1 of both. They replace the visitor's timing and match for that pair; a visitor who has two versions of
-their own keeps everything until they change something. Both songs are held in memory. On a phone or tablet, two long multitracks are loaded in mono at 32 kHz, which takes about
-a third of the memory; they also export that way. **Save memory (mono)** turns this on or off.
+their own keeps everything until they change something. **Save memory (mono)** loads both songs in mono at 32 kHz; they also export that way. See **Long songs** below.
 Choose **none** to go back to one song.
+
+## Long songs and phones
+
+**Play from storage (saves memory)**, in the side panel, keeps the tracks in the storage of the device and only a few
+seconds of each in memory. It is on by itself on phones and tablets for large songs and pairs. The first time takes a
+little longer, because every track is decoded and stored; this takes about 10 MB per minute of a stereo track.
+**Clear downloaded tracks** removes them.
 
 ## Effects
 

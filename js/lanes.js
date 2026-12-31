@@ -78,8 +78,10 @@ export class Lanes {
     this.#start = this.#heldUntil = 0;
   }
 
-  load(buffers, duration, rates = []) {
-    this.#powers = buffers.map((buffer, i) => powerOf(buffer, duration, rates[i]));
+  /** rates and starts: of each track on the timeline. A track in storage has its waveform with it. */
+  load(buffers, duration, rates = [], starts = []) {
+    this.#powers = buffers.map((buffer, i) => (buffer.power
+      ? buffer.power(duration, rates[i], starts[i]) : powerOf(buffer, duration, rates[i])));
     this.#lanes.slice(1).forEach((lane, i) => lane.wave.setStems([this.#powers[i]], () => [1]));
   }
 

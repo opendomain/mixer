@@ -169,8 +169,8 @@ export class PairPanel {
     button.disabled = true;
     button.textContent = 'Listening…';
     await new Promise(resolve => setTimeout(resolve, 30)); // let the page show that
-    if (pair === this.#pair) {
-      const buffers = this.#on.buffers(deck);
+    const buffers = pair === this.#pair && await this.#on.buffers(deck);
+    if (buffers && pair === this.#pair) {
       const pitched = buffers.filter((_, i) => !/drum|perc/i.test(pair.parts[deck].tracks[i].name));
       const { samples, rate } = mixDown(buffers);
       const { bpm, downbeat } = estimateBeat(samples, rate);

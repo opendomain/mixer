@@ -144,11 +144,12 @@ export class MatchPanel {
     button.disabled = true;
     button.textContent = 'Listening…';
     await new Promise(resolve => setTimeout(resolve, 30)); // let the page show that
-    if (song === this.#song) {
-      const { samples, rate } = mixDown(this.#on.buffers());
+    const buffers = song === this.#song && await this.#on.buffers();
+    if (buffers && song === this.#song) {
+      const { samples, rate } = mixDown(buffers);
       const { bpm, downbeat } = estimateBeat(samples, rate);
       // Drums have pitches of their own, which would mislead about the key.
-      const pitched = this.#on.buffers().filter((_, i) => !/drum|perc/i.test(song.tracks[i].name));
+      const pitched = buffers.filter((_, i) => !/drum|perc/i.test(song.tracks[i].name));
       const tonal = pitched.length ? mixDown(pitched) : { samples, rate };
       const key = estimateKey(tonal.samples, tonal.rate);
       this.#data.song = cleanInfo({ ...this.#data.song, ...bpm && { bpm, downbeat }, ...key && { key } });

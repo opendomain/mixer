@@ -8,8 +8,9 @@ import { MIN_SECTION, Score, cleanNamed, cleanSections, isSameSection, rememberC
 import { MatchPanel } from './match-panel.js';
 import { PairPanel } from './pair-panel.js';
 import { delayed, findPair, makePair, moveSections, partSections, trackName } from './pair.js';
+import { openStem, clearPieces, removePieces } from './stream.js';
 import { encodeWav } from './wav.js';
-import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache, matches, liteAudio } from './store.js';
+import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache, matches, liteAudio, fromStorage } from './store.js';
 
 const $ = selector => document.querySelector(selector);
 const ui = {
@@ -129,28 +130,26 @@ async function selectSong(next, { shared, note = '' } = {}) {
 
   try {
     say(`Loading 0 of ${next.tracks.length}…`);
-    // Download everything in parallel but decode two at a time: decoding needs large
-    // temporary buffers, and doing every track at once can exhaust memory.
-    const downloads = next.tracks.map(trackData);
-    downloads.forEach(d => d.catch(() => {})); // failures are reported by the await below
-    if (next.pair) lite = liteAudio.get() ?? await isLarge(next, downloads);
+    lite = Boolean(next.pair && liteAudio.get());
     $('#lite').checked = lite;
-    const buffers = [];
-    let started = 0;
-    let done = 0;
-    const decodeNext = async () => {
-      while (started < downloads.length && id === loadId) {
-        const i = started++;
-        buffers[i] = await engine.decode(await downloads[i], lite);
-        if (id === loadId) say(`Loading ${++done} of ${downloads.length}…`);
-      }
-    };
-    await Promise.all([decodeNext(), decodeNext()]);
+    const stored = fromStorage.get() ?? await isLarge(next);
+    if (id !== loadId) return;
+    $('#stored').checked = stored;
+    let buffers;
+    try {
+      buffers = await loadTracks(next, stored, id);
+    } catch (error) {
+      if (!stored || id !== loadId) throw error;
+      console.warn(error); // no room in storage, for example
+      $('#stored').checked = false;
+      note ||= 'Could not play from storage, so the tracks are in memory.';
+      buffers = await loadTracks(next, false, id);
+    }
     let [saved, ownNamed] = await Promise.all([mixes.get(next.id), ownSections.get(next.id)]);
     if (next.pair && !shared) saved ??= await startingMix(next);
     if (id !== loadId) return;
 
-    spans = buffers.map(b => ({ silence: 0, length: b.length }));
+    spans = buffers.map(b => ({ silence: 0, length: b?.length }));
     // With two versions of their own, a visitor keeps them, and their timing, until they change something.
     pairPanel.open(next, shared?.two, Boolean(saved?.other));
     place(buffers);
@@ -189,15 +188,41 @@ async function selectSong(next, { shared, note = '' } = {}) {
   renderSongs();
 }
 
-const PHONE_BUDGET = 500e6; // bytes of decoded audio that a phone or tablet is trusted with
+/** The tracks as AudioBuffers, or as tracks in storage. */
+async function loadTracks(next, stored, id) {
+  const buffers = [];
+  let started = 0;
+  let done = 0;
+  const loading = () => say(`${stored ? 'Preparing' : 'Loading'} ${done} of ${next.tracks.length}…`);
+  const load = async track => engine.decode(await trackData(track), lite);
+  const loadNext = async () => {
+    while (started < next.tracks.length && id === loadId) {
+      const i = started++;
+      const track = next.tracks[i];
+      // The same file at another quality is stored apart. A song of this device goes by its id.
+      const key = track.url ?? `local:${next.parts?.[track.deck].id ?? next.id}/${next.parts ? track.name.slice(4) : track.name}`;
+      buffers[i] = stored
+        ? await openStem(`${key}|${lite ? 'lite' : engine.ctx.sampleRate}`, () => load(track))
+        : await load(track);
+      done++;
+      if (id === loadId) loading();
+    }
+  };
+  loading();
+  // Decoding needs large temporary buffers: two at a time at most, and one when saving memory.
+  await Promise.all(stored ? [loadNext()] : [loadNext(), loadNext()]);
+  return buffers;
+}
 
-/** Whether two songs are too much for a phone as they are. Judged by the length of the first track of each. */
-async function isLarge({ parts, tracks }, downloads) {
+const PHONE_BUDGET = 200e6; // bytes of decoded audio that a phone or tablet is trusted with
+
+/** Whether the song or pair is too much to hold in the memory of a phone. Judged by the length of its first tracks. */
+async function isLarge(next) {
   if (!matchMedia('(pointer: coarse)').matches) return false;
   let bytes = 0;
-  for (const [deck, part] of parts.entries()) {
-    const first = await downloads[tracks.findIndex(t => t.deck === deck)];
-    const { duration } = await engine.decode(first.slice(0), true); // a copy, because decoding empties it
+  for (const [deck, part] of (next.parts ?? [next]).entries()) {
+    const track = next.tracks.find(t => (t.deck ?? 0) === deck);
+    const { duration } = await engine.decode(await trackData(track), true);
     bytes += part.tracks.length * duration * engine.ctx.sampleRate * 2 * Float32Array.BYTES_PER_ELEMENT;
   }
   return bytes > PHONE_BUDGET;
@@ -209,13 +234,14 @@ function place(loaded = engine.channels.map(c => c.buffer)) {
   const deckOf = song.tracks.map(t => t.deck ?? 0);
   // Each buffer replaces the one before it, so that a moved song is not held twice.
   const buffers = decks ? loaded.map((buffer, i) => {
+    if (buffer.piece) return buffer; // in storage: the engine starts it later
     const placed = delayed(buffer, decks[deckOf[i]], spans[i]);
     spans[i].silence = Math.round(decks[deckOf[i]].start * decks[deckOf[i]].rate * buffer.sampleRate);
     return placed;
   }) : loaded;
   if (decks) song.sections = partSections(song, decks);
   engine.load(buffers, deckOf, decks);
-  lanes.load(buffers, engine.duration, deckOf.map(d => decks?.[d].rate));
+  lanes.load(buffers, engine.duration, deckOf.map(d => decks?.[d].rate), deckOf.map(d => decks?.[d].start));
 }
 
 /** Follows a change of the start or the match of a song. What was changed on a track moves along with its song. */
@@ -587,7 +613,7 @@ async function main() {
       bars = sections;
       if (score) lanes.setMix(score, named, bars);
     },
-    buffers: () => engine.channels.map(c => c.buffer),
+    buffers: () => Promise.all(engine.channels.map(({ buffer }) => (buffer.piece ? buffer.head(120) : buffer))),
     playhead: () => engine.position,
   });
   pairPanel = new PairPanel({
@@ -598,8 +624,10 @@ async function main() {
     },
     arrange,
     grid: showGrid,
-    buffers: deck => engine.channels.flatMap(({ buffer }, i) => // without the silence before them
-      ((song.tracks[i].deck ?? 0) === deck ? [delayed(buffer, { start: 0, rate: 1 }, spans[i])] : [])),
+    buffers: deck => Promise.all(engine.channels.flatMap(({ buffer }, i) => { // without the silence before them
+      if ((song.tracks[i].deck ?? 0) !== deck) return [];
+      return [buffer.piece ? buffer.head(120) : delayed(buffer, { start: 0, rate: 1 }, spans[i])];
+    })),
   });
   ui.play.addEventListener('click', togglePlay);
   ui.stop.addEventListener('click', () => engine.stop());
@@ -619,6 +647,10 @@ async function main() {
   $('#lite').addEventListener('change', e => {
     liteAudio.put(e.target.checked);
     selectSong(song); // to decode it again
+  });
+  $('#stored').addEventListener('change', e => {
+    fromStorage.put(e.target.checked);
+    if (song) selectSong(song);
   });
   ui.files.addEventListener('change', async () => {
     await importSong(ui.files.files);
@@ -655,12 +687,14 @@ async function main() {
     matches.remove(id);
     pairPanel.list(library, null);
     closedLanes.remove(id);
-    await Promise.all([localSongs.remove(id), mixes.remove(id), ownSections.remove(id)]);
+    await Promise.all([localSongs.remove(id), mixes.remove(id), ownSections.remove(id), removePieces(`local:${id}/`)]);
     updateControls();
     await refreshLibrary();
   });
   ui.clear.addEventListener('click', async () => {
-    await clearTrackCache();
+    await Promise.all([clearTrackCache(), clearPieces()]);
+    // The song that is open may have been playing from there.
+    if (song && $('#stored').checked) await selectSong(song);
     await renderSongs();
   });
   addEventListener('keydown', e => {

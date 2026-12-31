@@ -88,6 +88,12 @@ export const liteAudio = {
   put: value => writePreference('mixer-lite', value),
 };
 
+/** Whether tracks are played from storage to save memory: true, false, or null to let the app choose. */
+export const fromStorage = {
+  get: () => readPreference('mixer-stored'),
+  put: value => writePreference('mixer-stored', value),
+};
+
 /** How much of the tracks to show, as chosen in the page. */
 export const zoomLevel = {
   get: () => readPreference('mixer-zoom'),

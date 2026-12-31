@@ -1,3 +1,5 @@
+import { Feeder } from './stream.js';
+
 export const FLOOR_DB = -60;
 export const dbToGain = db => (db <= FLOOR_DB ? 0 : 10 ** (db / 20));
 
@@ -28,6 +30,11 @@ export const cleanStrip = saved =>
 
 const RAMP = 0.015; // time constant that avoids zipper noise and clicks
 const AHEAD = 0.2;  // seconds that changes are scheduled in advance, to be exactly on time
+const FEED = 4;     // seconds of audio that are read from storage in advance
+const RENDER_STEP = 5; // seconds between the stops of a render, to read more from storage
+
+/** Whether a track is in storage (see stream.js) and not in an AudioBuffer. */
+const isStored = buffer => typeof buffer.piece === 'function';
 
 /** Sets audio parameters, now or at a later time of the context. */
 class Params {
@@ -168,8 +175,9 @@ const HIGH_FREQ = 10000;
 class Channel {
   peak = 0;
 
-  constructor(ctx, buffer, { input: master, reverb }, { useComp = true, deck = 0 } = {}) {
+  constructor(ctx, buffer, { input: master, reverb }, { useComp = true, deck = 0, start = 0 } = {}) {
     this.ctx = ctx;
+    this.start = start; // on the timeline, for a track in storage; a buffer has silence before it instead
     this.deck = deck;
     this.buffer = buffer;
     const filter = (type, frequency) => new BiquadFilterNode(ctx, { type, frequency });
@@ -246,6 +254,9 @@ export class Engine {
   masterPeak = 0;
   tempo = { speed: 1, pitch: 0 }; // a factor, and semitones
   #sources = [];
+  #feeders = [];  // for the tracks in storage
+  #fedSources = new Set();
+  #run = 0;       // tells a start that was waiting for storage that playback has stopped since
   #startedAt = 0;
   #offset = 0;
   #loop = null;   // { start, end } in seconds
@@ -271,7 +282,7 @@ export class Engine {
     this.master = this.bus.sum;
     this.#params = new Params(ctx);
     // The meter also is the clock for the changes. Unlike a timer, it keeps running in a hidden tab.
-    meter(ctx, this.master, p => { this.masterPeak = p; this.#schedule(); });
+    meter(ctx, this.master, p => { this.masterPeak = p; this.#feed(); this.#schedule(); });
   }
 
   /** The place in the song that is heard now, in seconds at normal speed. */
@@ -296,12 +307,18 @@ export class Engine {
     this.#applyMix();
   }
 
-  /** Buffers of one or two songs. deckOf: the song of each buffer. A later song already has its silence before it. */
+  /**
+   * Buffers of one or two songs, or tracks in storage. deckOf: the song of each. A later song already has its silence
+   * before it in its buffers; a track in storage starts at the start of its deck.
+   */
   load(buffers, deckOf = [], decks = ONE_DECK) {
     this.unload();
     this.decks = decks.map(({ rate, pitch }) => ({ rate, pitch }));
-    this.channels = buffers.map((b, i) => new Channel(this.ctx, b, this.#bus(deckOf[i] ?? 0), { deck: deckOf[i] ?? 0 }));
-    this.duration = Math.max(0, ...this.channels.map(c => c.buffer.duration / this.decks[c.deck].rate));
+    this.channels = buffers.map((b, i) => {
+      const deck = deckOf[i] ?? 0;
+      return new Channel(this.ctx, b, this.#bus(deck), { deck, start: isStored(b) ? decks[deck].start ?? 0 : 0 });
+    });
+    this.duration = Math.max(0, ...this.channels.map(c => c.start + c.buffer.duration / this.decks[c.deck].rate));
   }
 
   #bus(deck) {
@@ -344,7 +361,7 @@ export class Engine {
 
   /** Schedules the next changes, and the return to the start of the loop. */
   #schedule() {
-    if (!this.playing || !this.#score) return;
+    if (!this.playing || !this.#score || this.#startedAt === Infinity) return;
     const { speed } = this.tempo;
     const until = this.#elapsed() + AHEAD * speed;
     for (;;) {
@@ -396,14 +413,27 @@ export class Engine {
     const { start: loopStart, end: loopEnd } = this.#loop ?? {};
     // Playback that starts after the loop runs on to the end of the song.
     this.#wraps = this.#loop !== null && this.#offset < loopEnd;
+    // Playing from here on, though the clock starts only when the first pieces are read from storage.
+    const run = ++this.#run;
+    this.playing = true;
+    this.#startedAt = Infinity;
+    const stored = this.channels.filter(c => isStored(c.buffer));
+    if (stored.length) {
+      await Promise.all(stored.map(c => {
+        const time = Math.max(0, (this.#offset - c.start) * this.decks[c.deck].rate);
+        return time < c.buffer.duration && c.buffer.piece(c.buffer.locate(time).index);
+      })).catch(console.warn);
+      if (run !== this.#run) return;
+    }
     // Times are of the timeline. A song at another speed is that much further into its buffers.
     const rate = c => this.decks[c.deck].rate;
-    const loops = c => this.#wraps && c.buffer.duration > loopStart * rate(c);
+    const loops = c => this.#wraps && !isStored(c.buffer) && c.buffer.duration > loopStart * rate(c);
     const looped = this.channels.map(loops); // decided before padding changes the durations
     this.channels.forEach((c, i) => looped[i] && c.padTo(Math.round(loopEnd * rate(c) * c.buffer.sampleRate)));
     // Schedule every track for the same instant: sample-accurate sync.
     this.#startedAt = this.ctx.currentTime + 0.05;
     this.#sources = this.channels.flatMap((c, i) => {
+      if (isStored(c.buffer)) return [];
       const at = this.#offset * rate(c);
       if (at >= c.buffer.duration) return [];
       const options = looped[i] ? { loop: true, loopStart: loopStart * rate(c), loopEnd: loopEnd * rate(c) } : {};
@@ -414,14 +444,31 @@ export class Engine {
       source.start(this.#startedAt, at);
       return [source];
     });
-    this.playing = true;
+    this.#feeders = stored.map(c => new Feeder({
+      ctx: this.ctx, stem: c.buffer, input: c.input, start: c.start, rate: rate(c), speed: this.tempo.speed,
+      startedAt: this.#startedAt, from: this.#offset, loop: this.#wraps ? this.#loop : null, end: this.duration,
+      sources: this.#fedSources,
+    }));
+    this.#feed();
     this.#applyMix();
+  }
+
+  /** Keeps the tracks in storage scheduled a few seconds ahead. */
+  #feed() {
+    if (!this.playing || this.#startedAt === Infinity) return;
+    const until = this.#elapsed() + FEED * this.tempo.speed;
+    for (const feeder of this.#feeders) feeder.until(until);
   }
 
   pause() {
     if (!this.playing) return;
     const { position } = this;
     this.playing = false;
+    this.#run++;
+    this.#feeders.forEach(f => f.stop());
+    this.#feeders = [];
+    this.#fedSources.forEach(s => { s.onended = null; s.stop(); s.disconnect(); });
+    this.#fedSources.clear();
     this.#sources.forEach(s => { s.stop(); s.disconnect(); });
     this.#sources = [];
     this.#moveTo(position);
@@ -458,7 +505,7 @@ export class Engine {
     const { sampleRate } = this.ctx;
     const { tempo, duration, decks } = this;
     // Now, because the song can change while the shifters load.
-    const stems = this.channels.map(({ buffer, deck }) => ({ buffer, deck }));
+    const stems = this.channels.map(({ buffer, deck, start }) => ({ buffer, deck, start }));
     // Effects that are never used are left out, because they take time to render.
     const useComp = score.some(({ strips }) => strips.some(s => s.comp));
     const useReverb = score.some(({ strips, gains }) => strips.some((s, i) => s.reverb && gains[i]));
@@ -479,8 +526,16 @@ export class Engine {
       route(bus, shifted, this.#latency);
       buses.push(bus);
     }
-    const channels = stems.map(({ buffer, deck }) => new Channel(ctx, buffer, buses[deck], { useComp, deck }));
-    for (const { buffer, input, deck } of channels) {
+    const channels = stems.map(({ buffer, deck, start }) => new Channel(ctx, buffer, buses[deck], { useComp, deck, start }));
+    const feeders = [];
+    for (const { buffer, input, deck, start } of channels) {
+      if (isStored(buffer)) {
+        feeders.push(new Feeder({
+          ctx, stem: buffer, input, start, rate: decks[deck].rate, speed: tempo.speed, startedAt: 0, from: 0,
+          loop: null, end: duration, sources: new Set(),
+        }));
+        continue;
+      }
       const source = new AudioBufferSourceNode(ctx, { buffer, playbackRate: tempo.speed * decks[deck].rate });
       source.connect(input);
       source.start();
@@ -489,6 +544,16 @@ export class Engine {
     applyState(score.at(0), target);
     for (let time = score.next(0); time < duration; time = score.next(time)) {
       applyState(score.at(time), target, time / tempo.speed);
+    }
+    if (feeders.length) {
+      const feed = seconds => Promise.all(feeders.map(f => f.until(seconds * tempo.speed)));
+      // Stopping a render to read more keeps the memory low. Without that, everything is read at the start.
+      if (ctx.suspend && ctx.resume) {
+        await feed(RENDER_STEP * 2);
+        for (let at = RENDER_STEP; at < length / sampleRate; at += RENDER_STEP) {
+          ctx.suspend(at).then(() => feed(at + RENDER_STEP * 2)).finally(() => ctx.resume());
+        }
+      } else await feed(Infinity);
     }
     const rendered = await ctx.startRendering();
     const skip = lead + Math.min(Math.round(from * sampleRate), length - lead - 1);

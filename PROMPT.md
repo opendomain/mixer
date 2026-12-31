@@ -36,6 +36,7 @@ songs at once.
 | `js/match.js`, `js/match-panel.js` | Tempo, key and bar sums, estimates from audio, and the match panel |
 | `js/pair.js`, `js/pair-panel.js` | Two songs on one timeline, and their panel |
 | `js/share.js` | Mixes in links |
+| `js/stream.js` | Tracks kept in storage, and scheduling their pieces |
 | `js/store.js` | Cache Storage, IndexedDB and localStorage |
 | `js/drop.js`, `js/wav.js` | Dropped files and folders, WAV encoder |
 | `js/vendor/` | Signalsmith Stretch and its license |
@@ -112,6 +113,24 @@ say what is needed first.
   deletes them, and the panel shows the storage used.
 - Download the tracks of a song at the same time, but decode two at a time to limit memory use.
 - Show progress and clear error messages. Opening another song cancels the one that is loading.
+
+### Play from storage
+
+- A **Play from storage (saves memory)** checkbox in the side panel. It applies to single songs and pairs. On devices with
+  a coarse pointer it is on by itself when the song or pair would be more than 200 MB decoded, judged by the first track
+  of each song. Remember the visitor's choice.
+- Decode one track at a time, and store it in IndexedDB `mixer-pieces` as 5-second pieces of 16-bit samples, scaled by
+  its peak when that is over full scale. Then store its length, sample rate, channels, scale and waveform power, last, so
+  that only complete tracks are used. The key is the URL (or song id and track name for imports) and the sample rate or
+  `lite`. A stored track is not downloaded or decoded again.
+- Keep at most 4 pieces of a track in memory. During playback, schedule the pieces one after another on the audio clock,
+  4 s ahead, from the meter messages. Keep loops, speed and the start of a later song exact; no silence is added in
+  memory. Start the clock only when the first pieces are read. A piece that is late starts further on, to stay in time.
+- Export with `OfflineAudioContext.suspend`, reading more every 5 s; where that is missing, read everything first.
+- Estimates read the first 120 s from storage.
+- If storing fails, load the tracks in memory and say so. **Clear downloaded tracks** also empties the pieces, and
+  **Remove song** deletes those of the song.
+- A module of its own, `js/stream.js`.
 
 ### Mixer
 
@@ -206,10 +225,8 @@ A panel that is closed at first, to make the whole of one song fit another one, 
 - Changes and named sections of a track move with its song. Those of the full mix stay. Start undo again when the timing
   or match changes. Store where each song was, so that saved times can be moved when the pair is opened again.
 - Show the named sections of both songs, and optional bar sections counted as in the song that is not changed.
-- **Save memory (mono):** decode both songs at 32 kHz (on an `OfflineAudioContext`) and fold stereo to mono, 3 dB louder
-  to make up for what the panner takes off a mono signal. They play and export that way. On devices with a coarse
-  pointer, turn it on by itself when the pair would be more than 500 MB decoded, judged by the first track of each song.
-  Remember a choice the visitor makes. Hold each stem only once: replace its buffer when the song moves.
+- **Save memory (mono),** off unless chosen: decode both songs at 32 kHz (on an `OfflineAudioContext`) and fold stereo
+  to mono, 3 dB louder to make up for what the panner takes off a mono signal. They play and export that way.
 - The pair has its own mix and settings, saved on the device. At first it has the track controls of each song's own mix.
 
 ### Waveforms and sections
@@ -320,7 +337,7 @@ Opening a link:
   `{ master, strips by track name, sections, count, version, other }`; named sections under `sections:<id>`).
 - localStorage: `mixer-closed:<id>`, `mixer-match:<id>` (for a song
   `{ song, target, bars, applied, fromBar1 }`, for a pair `{ direction, offset, bar, bars, layout, songs }`) and
-  `mixer-zoom` and `mixer-lite`. The app works when storage fails.
+  `mixer-zoom`, `mixer-lite` and `mixer-stored`. The app works when storage fails.
 - Cache Storage `mixer-tracks-v1` for downloaded tracks.
 
 ### App
@@ -440,3 +457,8 @@ The methods were those for combining two songs in a mashup: meter, tempo, key, c
 **18.**
 
 > Always update the prompt and check in in with each change
+
+**19.**
+
+> Try another trick to save memory:
+> Save tracks to indexDb and only work with a section of the music at a time

@@ -18,6 +18,7 @@
     <label class="button" title="Add your own song: select the audio files of its tracks. They stay on this device">Add song…<input id="files" type="file" accept="audio/*" multiple></label>
     <p class="hint">Select all of a song's track files at once, or drop them or their folder on the page.</p>
     <button id="clear-cache" title="Delete the downloaded tracks to free up space. They are downloaded again when you open a song. Your mixes and your own songs stay">Clear downloaded tracks</button>
+    <label class="hint" title="Keep the tracks in the storage of the device and only a few seconds of them in memory. For phones and long songs"><input id="stored" type="checkbox"> Play from storage (saves memory)</label>
     <p id="cache-info" class="hint" title="The space that this site uses on your device"></p>
   </aside>
 
@@ -66,7 +67,7 @@
             <option value="0">off</option><option value="4">every 4 bars</option><option value="8">every 8 bars</option><option value="16">every 16 bars</option>
           </select></label>
         </fieldset>
-        <label title="For phones: the two songs take about a third of the memory. They play and export in mono, with a little less treble"><input id="lite" type="checkbox"> Save memory (mono)</label>
+        <label title="The two songs take less memory and storage. They play and export in mono, with a little less treble"><input id="lite" type="checkbox"> Save memory (mono)</label>
         <ul id="pair-report" class="report" aria-live="polite"></ul>
         <div id="pair-songs"></div>
       </details>
