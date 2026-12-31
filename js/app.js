@@ -10,7 +10,7 @@ import { PairPanel } from './pair-panel.js';
 import { delayed, findPair, makePair, moveSections, partSections, trackName } from './pair.js';
 import { openStem, clearPieces, removePieces } from './stream.js';
 import { encodeWav } from './wav.js';
-import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache, matches, liteAudio, fromStorage } from './store.js';
+import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache, matches, fromStorage } from './store.js';
 
 const $ = selector => document.querySelector(selector);
 const ui = {
@@ -45,7 +45,6 @@ let match;        // the panel that matches the song to another
 let bars = [];    // parts of equal length, from that panel
 let pairPanel;    // the panel for a second song
 let spans = [];   // where each track is in its buffer, { silence, length }: a later song has silence before it
-let lite = false; // whether the pair on screen was loaded in less memory
 let library = [];
 let song = null;
 let mix = null;   // { master, strips[], sections[], count } of the version on screen; for the last two see automation.js
@@ -124,14 +123,11 @@ async function selectSong(next, { shared, note = '' } = {}) {
   pairPanel.open(null);
   bars = [];
   spans = [];
-  lite = false;
   updateControls();
   renderSongs();
 
   try {
     say(`Loading 0 of ${next.tracks.length}…`);
-    lite = Boolean(next.pair && liteAudio.get());
-    $('#lite').checked = lite;
     const stored = fromStorage.get() ?? await isLarge(next);
     if (id !== loadId) return;
     $('#stored').checked = stored;
@@ -194,22 +190,22 @@ async function loadTracks(next, stored, id) {
   let started = 0;
   let done = 0;
   const loading = () => say(`${stored ? 'Preparing' : 'Loading'} ${done} of ${next.tracks.length}…`);
-  const load = async track => engine.decode(await trackData(track), lite);
+  const load = async track => engine.decode(await trackData(track));
   const loadNext = async () => {
     while (started < next.tracks.length && id === loadId) {
       const i = started++;
       const track = next.tracks[i];
-      // The same file at another quality is stored apart. A song of this device goes by its id.
+      // The same file at another sample rate is stored apart. A song of this device goes by its id.
       const key = track.url ?? `local:${next.parts?.[track.deck].id ?? next.id}/${next.parts ? track.name.slice(4) : track.name}`;
       buffers[i] = stored
-        ? await openStem(`${key}|${lite ? 'lite' : engine.ctx.sampleRate}`, () => load(track))
+        ? await openStem(`${key}|${engine.ctx.sampleRate}`, () => load(track))
         : await load(track);
       done++;
       if (id === loadId) loading();
     }
   };
   loading();
-  // Decoding needs large temporary buffers: two at a time at most, and one when saving memory.
+  // Decoding needs large temporary buffers: two at a time at most, and one when storing them.
   await Promise.all(stored ? [loadNext()] : [loadNext(), loadNext()]);
   return buffers;
 }
@@ -222,7 +218,7 @@ async function isLarge(next) {
   let bytes = 0;
   for (const [deck, part] of (next.parts ?? [next]).entries()) {
     const track = next.tracks.find(t => (t.deck ?? 0) === deck);
-    const { duration } = await engine.decode(await trackData(track), true);
+    const duration = await engine.durationOf(await trackData(track));
     bytes += part.tracks.length * duration * engine.ctx.sampleRate * 2 * Float32Array.BYTES_PER_ELEMENT;
   }
   return bytes > PHONE_BUDGET;
@@ -644,10 +640,6 @@ async function main() {
     slider.addEventListener('change', apply); // on release, because a change restarts the stems
     slider.addEventListener('dblclick', () => { slider.value = slider.defaultValue; apply(); });
   }
-  $('#lite').addEventListener('change', e => {
-    liteAudio.put(e.target.checked);
-    selectSong(song); // to decode it again
-  });
   $('#stored').addEventListener('change', e => {
     fromStorage.put(e.target.checked);
     if (song) selectSong(song);

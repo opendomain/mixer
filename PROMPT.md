@@ -121,8 +121,7 @@ say what is needed first.
   of each song. Remember the visitor's choice.
 - Decode one track at a time, and store it in IndexedDB `mixer-pieces` as 5-second pieces of 16-bit samples, scaled by
   its peak when that is over full scale. Then store its length, sample rate, channels, scale and waveform power, last, so
-  that only complete tracks are used. The key is the URL (or song id and track name for imports) and the sample rate or
-  `lite`. A stored track is not downloaded or decoded again.
+  that only complete tracks are used. The key is the URL (or song id and track name for imports) and the sample rate. A stored track is not downloaded or decoded again.
 - Keep at most 4 pieces of a track in memory. During playback, schedule the pieces one after another on the audio clock,
   4 s ahead, from the meter messages. Keep loops, speed and the start of a later song exact; no silence is added in
   memory. Start the clock only when the first pieces are read. A piece that is late starts further on, to stay in time.
@@ -225,8 +224,6 @@ A panel that is closed at first, to make the whole of one song fit another one, 
 - Changes and named sections of a track move with its song. Those of the full mix stay. Start undo again when the timing
   or match changes. Store where each song was, so that saved times can be moved when the pair is opened again.
 - Show the named sections of both songs, and optional bar sections counted as in the song that is not changed.
-- **Save memory (mono),** off unless chosen: decode both songs at 32 kHz (on an `OfflineAudioContext`) and fold stereo
-  to mono, 3 dB louder to make up for what the panner takes off a mono signal. They play and export that way.
 - The pair has its own mix and settings, saved on the device. At first it has the track controls of each song's own mix.
 
 ### Waveforms and sections
@@ -337,7 +334,7 @@ Opening a link:
   `{ master, strips by track name, sections, count, version, other }`; named sections under `sections:<id>`).
 - localStorage: `mixer-closed:<id>`, `mixer-match:<id>` (for a song
   `{ song, target, bars, applied, fromBar1 }`, for a pair `{ direction, offset, bar, bars, layout, songs }`) and
-  `mixer-zoom`, `mixer-lite` and `mixer-stored`. The app works when storage fails.
+  `mixer-zoom` and `mixer-stored`. The app works when storage fails.
 - Cache Storage `mixer-tracks-v1` for downloaded tracks.
 
 ### App
@@ -462,3 +459,7 @@ The methods were those for combining two songs in a mashup: meter, tempo, key, c
 
 > Try another trick to save memory:
 > Save tracks to indexDb and only work with a section of the music at a time
+
+**20.**
+
+> Remove mono

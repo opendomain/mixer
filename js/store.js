@@ -82,12 +82,6 @@ export const matches = {
   remove: id => writePreference(matchKey(id), null),
 };
 
-/** Whether two songs are loaded in less memory: true, false, or null to let the app choose. */
-export const liteAudio = {
-  get: () => readPreference('mixer-lite'),
-  put: value => writePreference('mixer-lite', value),
-};
-
 /** Whether tracks are played from storage to save memory: true, false, or null to let the app choose. */
 export const fromStorage = {
   get: () => readPreference('mixer-stored'),

@@ -120,8 +120,7 @@ Choose a **Second song** to play it at the same time as the one that is open. Ev
 The pair has its own mix, saved on your device; at first it has the track controls that each song was left with.
 **Share mix** works when both songs are in `songs.json`: the link also has the timing, the match and the BPM, key,
 meter and bar 1 of both. They replace the visitor's timing and match for that pair; a visitor who has two versions of
-their own keeps everything until they change something. **Save memory (mono)** loads both songs in mono at 32 kHz; they also export that way. See **Long songs** below.
-Choose **none** to go back to one song.
+their own keeps everything until they change something. See **Long songs** below. Choose **none** to go back to one song.
 
 ## Long songs and phones
 
