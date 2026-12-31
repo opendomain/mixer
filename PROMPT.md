@@ -340,7 +340,8 @@ Opening a link:
 
 ### Way of working
 
-- Commit each feature separately, with a clear message, on a branch. Do not push without asking.
+- Commit each feature separately, with a clear message, on a branch. When it is tested, merge it into `main` and push
+  without asking, which also publishes the site.
 - Test in a real browser before each commit: compare rendered audio with the expected result, check that stems
   stay in sync, and check the layout on desktop and phone.
 - With each change, update this file to match, add the request to Part 2, and check both in with the change.
