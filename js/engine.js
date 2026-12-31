@@ -81,34 +81,63 @@ function roomImpulse(ctx) {
   return room;
 }
 
-/** Master fader and output, and the reverb that channels send to. Shared by live playback and rendering. */
-function masterBus(ctx, { useReverb = true } = {}) {
-  const master = new GainNode(ctx);
+/** The sum of the songs, and the output. Shared by live playback and rendering. */
+function outputBus(ctx) {
+  const sum = new GainNode(ctx);
   // Safety limiter so that boosted mixes do not clip harshly.
   const limiter = new DynamicsCompressorNode(ctx, {
     threshold: -1, knee: 0, ratio: 20, attack: 0.003, release: 0.1,
   });
-  master.connect(limiter).connect(ctx.destination);
-  if (!useReverb) return { master, limiter };
-  const reverb = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 180 }); // keeps the bass clear
-  reverb.connect(new ConvolverNode(ctx, { buffer: roomImpulse(ctx) })).connect(master);
-  return { master, limiter, reverb };
+  sum.connect(limiter).connect(ctx.destination);
+  return { sum, limiter };
+}
+
+/**
+ * The bus of one song: its channels and reverb go into input, which has the level of the master fader. From there it goes
+ * to the sum, straight, through a pitch shifter of its own, or delayed to stay in time with a shifted song.
+ */
+function deckBus(ctx, sum, { useReverb = true } = {}) {
+  const input = new GainNode(ctx);
+  input.connect(sum);
+  const bus = { input, output: sum, delay: new DelayNode(ctx, { maxDelayTime: 1 }) };
+  bus.delay.connect(sum);
+  if (useReverb) {
+    bus.reverb = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 180 }); // keeps the bass clear
+    bus.reverb.connect(new ConvolverNode(ctx, { buffer: roomImpulse(ctx) })).connect(input);
+  }
+  return bus;
+}
+
+/** Connects a bus to what it needs now. latency: of the shifters that are in use, or 0 without any. */
+function route(bus, shifted, latency) {
+  bus.delay.delayTime.value = latency;
+  const output = shifted ? bus.shifter.node : latency ? bus.delay : bus.sum;
+  if (output === bus.output) return;
+  bus.input.disconnect(bus.output);
+  bus.input.connect(output);
+  bus.output = output;
 }
 
 /** Loads the pitch shifter, which is needed only when the speed or pitch is changed. */
-async function createShifter(ctx, limiter) {
+async function createShifter(ctx, sum) {
   const { default: SignalsmithStretch } = await import('./vendor/signalsmith-stretch.js');
   const node = await SignalsmithStretch(ctx);
-  node.connect(limiter);
+  node.connect(sum);
   return { node, latency: await node.latency() }; // seconds
 }
 
-/** Stems played faster or slower also change pitch. One shifter on the whole mix undoes that and adds the chosen pitch. */
+/** The speed and pitch of one song: those of the whole mix together with its own, from a match. */
+const combine = (tempo, deck) => ({ speed: tempo.speed * deck.rate, pitch: tempo.pitch + deck.pitch });
+const isShifted = ({ speed, pitch }) => speed !== 1 || pitch !== 0;
+
+/** Stems played faster or slower also change pitch. A shifter for each song undoes that and adds the chosen pitch. */
 const tune = ({ node }, { speed, pitch }) => node.schedule({
   active: true,
   semitones: pitch - 12 * Math.log2(speed),
   tonalityHz: speed === 1 ? 8000 : 0, // above this, treble keeps its character; a speed change needs all of it shifted
 });
+
+const ONE_DECK = [{ rate: 1, pitch: 0 }];
 
 function trimStart(buffer, samples) {
   const { length, numberOfChannels, sampleRate } = buffer;
@@ -124,8 +153,9 @@ const HIGH_FREQ = 10000;
 class Channel {
   peak = 0;
 
-  constructor(ctx, buffer, { master, reverb }, { useComp = true } = {}) {
+  constructor(ctx, buffer, { input: master, reverb }, { useComp = true, deck = 0 } = {}) {
     this.ctx = ctx;
+    this.deck = deck;
     this.buffer = buffer;
     const filter = (type, frequency) => new BiquadFilterNode(ctx, { type, frequency });
     this.hpf = filter('highpass', 10); // 10 Hz = effectively bypassed
@@ -189,9 +219,9 @@ class Channel {
 }
 
 /** Sets everything to one state of a score. */
-function applyState({ master, strips, gains }, { channels, bus, speed, params }, when) {
-  channels.forEach((c, i) => c.apply(strips[i], gains[i], speed, params, when));
-  params.set(bus.master.gain, dbToGain(master), when);
+function applyState({ master, strips, gains }, { channels, buses, decks, speed, params }, when) {
+  channels.forEach((c, i) => c.apply(strips[i], gains[i], speed * decks[c.deck].rate, params, when));
+  for (const bus of buses) params.set(bus.input.gain, dbToGain(master), when);
 }
 
 export class Engine {
@@ -209,9 +239,9 @@ export class Engine {
   #params;
   #scheduled = 0; // how far the changes of the score are scheduled, in seconds of song played since the start
   #place = 0;     // the position in the song at that point
-  #shifter;       // promise of the pitch shifter
-  #output;        // what the master fader is connected to
-  #latency = 0;   // seconds that the shifter delays the sound
+  decks = ONE_DECK; // for each song: its speed as a factor, and its pitch in semitones
+  #buses = [];    // one for each song, kept for the next
+  #latency = 0;   // seconds that the shifters delay the sound
   #nextTempo;     // the latest tempo asked for
 
   static async create() {
@@ -222,9 +252,8 @@ export class Engine {
 
   constructor(ctx) {
     this.ctx = ctx;
-    this.bus = masterBus(ctx);
-    this.master = this.bus.master;
-    this.#output = this.bus.limiter;
+    this.bus = outputBus(ctx);
+    this.master = this.bus.sum;
     this.#params = new Params(ctx);
     // The meter also is the clock for the changes. Unlike a timer, it keeps running in a hidden tab.
     meter(ctx, this.master, p => { this.masterPeak = p; this.#schedule(); });
@@ -252,16 +281,24 @@ export class Engine {
     this.#applyMix();
   }
 
-  load(buffers) {
+  /** Buffers of one or two songs. deckOf: the song of each buffer. A later song already has its silence before it. */
+  load(buffers, deckOf = [], decks = ONE_DECK) {
     this.unload();
-    this.channels = buffers.map(b => new Channel(this.ctx, b, this.bus));
-    this.duration = Math.max(0, ...buffers.map(b => b.duration));
+    this.decks = decks.map(({ rate, pitch }) => ({ rate, pitch }));
+    this.channels = buffers.map((b, i) => new Channel(this.ctx, b, this.#bus(deckOf[i] ?? 0), { deck: deckOf[i] ?? 0 }));
+    this.duration = Math.max(0, ...this.channels.map(c => c.buffer.duration / this.decks[c.deck].rate));
+  }
+
+  #bus(deck) {
+    this.#buses[deck] ??= Object.assign(deckBus(this.ctx, this.bus.sum), { sum: this.bus.sum });
+    return this.#buses[deck];
   }
 
   unload() {
     this.stop();
     this.channels.forEach(c => c.dispose());
     this.channels = [];
+    this.decks = ONE_DECK;
     this.duration = 0;
     this.#loop = null;
     this.#score = null;
@@ -275,7 +312,8 @@ export class Engine {
   }
 
   get #target() {
-    return { channels: this.channels, bus: this.bus, speed: this.tempo.speed, params: this.#params };
+    const { channels, decks } = this;
+    return { channels, decks, buses: this.#buses.slice(0, decks.length), speed: this.tempo.speed, params: this.#params };
   }
 
   /** Sets everything as it is at this place in the song, and starts scheduling from here. */
@@ -308,30 +346,29 @@ export class Engine {
   async setTempo(speed, pitch) {
     const tempo = { speed, pitch };
     this.#nextTempo = tempo;
-    let shifter = null;
-    if (speed !== 1 || pitch !== 0) {
+    const { decks } = this;
+    const wanted = decks.map(deck => combine(tempo, deck));
+    const shifters = await Promise.all(wanted.map(async (own, i) => {
+      if (!isShifted(own)) return null;
       this.ctx.resume(); // the shifter may not start in a suspended context
-      this.#shifter ??= createShifter(this.ctx, this.bus.limiter);
+      const bus = this.#bus(i);
+      bus.loading ??= createShifter(this.ctx, this.bus.sum);
       try {
-        shifter = await this.#shifter;
+        bus.shifter = await bus.loading;
       } catch (error) {
-        this.#shifter = undefined; // allow another try
+        bus.loading = undefined; // allow another try
         throw error;
       }
-      await tune(shifter, tempo);
-    }
-    if (this.#nextTempo !== tempo) return; // changed again in the meantime
+      await tune(bus.shifter, own);
+      return bus.shifter;
+    }));
+    if (this.#nextTempo !== tempo || this.decks !== decks) return; // changed again in the meantime
 
     const resume = this.playing;
     this.pause();
     this.tempo = tempo;
-    this.#latency = shifter?.latency ?? 0;
-    const output = shifter?.node ?? this.bus.limiter;
-    if (output !== this.#output) {
-      this.master.disconnect(this.#output);
-      this.master.connect(output);
-      this.#output = output;
-    }
+    this.#latency = shifters.find(Boolean)?.latency ?? 0;
+    shifters.forEach((shifter, i) => route(this.#bus(i), Boolean(shifter), this.#latency));
     this.#applyMix();
     if (resume) await this.play();
   }
@@ -344,19 +381,22 @@ export class Engine {
     const { start: loopStart, end: loopEnd } = this.#loop ?? {};
     // Playback that starts after the loop runs on to the end of the song.
     this.#wraps = this.#loop !== null && this.#offset < loopEnd;
-    const loops = c => this.#wraps && c.buffer.duration > loopStart;
+    // Times are of the timeline. A song at another speed is that much further into its buffers.
+    const rate = c => this.decks[c.deck].rate;
+    const loops = c => this.#wraps && c.buffer.duration > loopStart * rate(c);
     const looped = this.channels.map(loops); // decided before padding changes the durations
-    this.channels.forEach((c, i) => looped[i] && c.padTo(Math.round(loopEnd * this.ctx.sampleRate)));
+    this.channels.forEach((c, i) => looped[i] && c.padTo(Math.round(loopEnd * rate(c) * this.ctx.sampleRate)));
     // Schedule every track for the same instant: sample-accurate sync.
     this.#startedAt = this.ctx.currentTime + 0.05;
     this.#sources = this.channels.flatMap((c, i) => {
-      if (this.#offset >= c.buffer.duration) return [];
-      const options = looped[i] ? { loop: true, loopStart, loopEnd } : {};
+      const at = this.#offset * rate(c);
+      if (at >= c.buffer.duration) return [];
+      const options = looped[i] ? { loop: true, loopStart: loopStart * rate(c), loopEnd: loopEnd * rate(c) } : {};
       const source = new AudioBufferSourceNode(this.ctx, {
-        buffer: c.buffer, playbackRate: this.tempo.speed, ...options,
+        buffer: c.buffer, playbackRate: this.tempo.speed * rate(c), ...options,
       });
       source.connect(c.input);
-      source.start(this.#startedAt, this.#offset);
+      source.start(this.#startedAt, at);
       return [source];
     });
     this.playing = true;
@@ -401,8 +441,9 @@ export class Engine {
   /** Renders the whole song with a score and the current tempo, faster than real time. */
   async render(score, from = 0) { // from: seconds of the result to leave out at its start
     const { sampleRate } = this.ctx;
-    const { tempo, duration } = this;
-    const buffers = this.channels.map(c => c.buffer); // now, because the song can change while the shifter loads
+    const { tempo, duration, decks } = this;
+    // Now, because the song can change while the shifters load.
+    const stems = this.channels.map(({ buffer, deck }) => ({ buffer, deck }));
     // Effects that are never used are left out, because they take time to render.
     const useComp = score.some(({ strips }) => strips.some(s => s.comp));
     const useReverb = score.some(({ strips, gains }) => strips.some((s, i) => s.reverb && gains[i]));
@@ -410,20 +451,26 @@ export class Engine {
     const lead = Math.round(this.#latency * sampleRate); // silence while the shifter starts
     const length = lead + Math.ceil((duration / tempo.speed + tail) * sampleRate);
     const ctx = new OfflineAudioContext(2, length, sampleRate);
-    const bus = masterBus(ctx, { useReverb });
-    if (lead) {
-      const shifter = await createShifter(ctx, bus.limiter);
-      await tune(shifter, tempo);
-      bus.master.disconnect(bus.limiter);
-      bus.master.connect(shifter.node);
+    const { sum } = outputBus(ctx);
+    const buses = [];
+    for (const deck of decks) {
+      const bus = Object.assign(deckBus(ctx, sum, { useReverb }), { sum });
+      const own = combine(tempo, deck);
+      const shifted = lead > 0 && isShifted(own);
+      if (shifted) {
+        bus.shifter = await createShifter(ctx, sum);
+        await tune(bus.shifter, own);
+      }
+      route(bus, shifted, this.#latency);
+      buses.push(bus);
     }
-    const channels = buffers.map(buffer => new Channel(ctx, buffer, bus, { useComp }));
-    for (const { buffer, input } of channels) {
-      const source = new AudioBufferSourceNode(ctx, { buffer, playbackRate: tempo.speed });
+    const channels = stems.map(({ buffer, deck }) => new Channel(ctx, buffer, buses[deck], { useComp, deck }));
+    for (const { buffer, input, deck } of channels) {
+      const source = new AudioBufferSourceNode(ctx, { buffer, playbackRate: tempo.speed * decks[deck].rate });
       source.connect(input);
       source.start();
     }
-    const target = { channels, bus, speed: tempo.speed, params: new Params(ctx) };
+    const target = { channels, buses, decks, speed: tempo.speed, params: new Params(ctx) };
     applyState(score.at(0), target);
     for (let time = score.next(0); time < duration; time = score.next(time)) {
       applyState(score.at(time), target, time / tempo.speed);

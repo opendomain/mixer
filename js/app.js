@@ -6,6 +6,8 @@ import { fromHash, hasMix, toHash } from './share.js';
 import { Engine, FLOOR_DB, clean, cleanStrip, defaultStrip } from './engine.js';
 import { MIN_SECTION, Score, cleanNamed, cleanSections, isSameSection, rememberChange } from './automation.js';
 import { MatchPanel } from './match-panel.js';
+import { PairPanel } from './pair-panel.js';
+import { delayed, makePair, moveSections, partSections, trackName } from './pair.js';
 import { encodeWav } from './wav.js';
 import { closedLanes, localSongs, mixes, ownSections, trackData, cachedCount, clearTrackCache, matches } from './store.js';
 
@@ -40,6 +42,8 @@ const lanes = new Lanes($('#lanes'), $('#lane-template'), view, {
 let engine;
 let match;        // the panel that matches the song to another
 let bars = [];    // parts of equal length, from that panel
+let pairPanel;    // the panel for a second song
+let stems = [];   // the tracks as decoded; a second song that starts later is loaded with silence before it
 let library = [];
 let song = null;
 let mix = null;   // { master, strips[], sections[], count } of the version on screen; for the last two see automation.js
@@ -85,7 +89,7 @@ async function renderSongs() {
         : `${s.tracks.length} tracks · ${cached}/${s.tracks.length} cached`,
     });
     button.append(title, info);
-    button.setAttribute('aria-current', String(s.id === song?.id));
+    button.setAttribute('aria-current', String(s.id === song?.id || Boolean(song?.parts?.some(p => p.id === s.id))));
     button.title = `Open ${s.title}. ${s.local ? 'It is stored on this device only'
       : `${cached} of its ${s.tracks.length} tracks are downloaded. Downloaded tracks also play offline`}`;
     button.addEventListener('click', () => selectSong(s));
@@ -94,6 +98,7 @@ async function renderSongs() {
     return li;
   }));
   ui.songs.replaceChildren(...items);
+  pairPanel.list(library, song);
 
   const { usage } = await navigator.storage?.estimate?.() ?? {};
   ui.cacheInfo.textContent = usage ? `${(usage / 1048576).toFixed(1)} MB stored` : '';
@@ -114,7 +119,9 @@ async function selectSong(next, { shared, note = '' } = {}) {
   setLoop(null, false);
   setTempo(1, 0);
   match.open(null);
+  pairPanel.open(null);
   bars = [];
+  stems = [];
   updateControls();
   renderSongs();
 
@@ -135,18 +142,30 @@ async function selectSong(next, { shared, note = '' } = {}) {
       }
     };
     await Promise.all([decodeNext(), decodeNext()]);
-    const [saved, ownNamed] = await Promise.all([mixes.get(next.id), ownSections.get(next.id)]);
+    let [saved, ownNamed] = await Promise.all([mixes.get(next.id), ownSections.get(next.id)]);
+    if (next.pair) saved ??= await startingMix(next);
     if (id !== loadId) return;
 
-    engine.load(buffers);
-    lanes.load(buffers, engine.duration);
+    stems = buffers;
+    pairPanel.open(next);
+    place();
+    if (next.pair && pairPanel.savedDecks) {
+      const move = list => moveSections(list, next.tracks, pairPanel.savedDecks, pairPanel.decks);
+      saved = saved && { ...saved, sections: move(saved.sections), other: saved.other && { ...saved.other, sections: move(saved.other.sections) } };
+      ownNamed = move(ownNamed);
+    }
     named = ownNamed;
     version = saved?.version === 'B' ? 'B' : 'A';
     versions = { [version]: new MixHistory(unpack(saved)) };
     if (saved?.other) versions[otherThan(version)] = new MixHistory(unpack(saved.other));
     if (shared) note = addShared(shared, Boolean(saved));
     showMix();
-    match.open(next, engine.duration, library);
+    if (next.pair) {
+      pairPanel.keep();
+      save(); // the stored times must go with what was just kept
+      showGrid();
+      await setTempo(1, 0); // loads what the match needs
+    } else match.open(next, engine.duration, library);
     say(note);
   } catch (error) {
     console.error(error);
@@ -157,6 +176,50 @@ async function selectSong(next, { shared, note = '' } = {}) {
   }
   if (id === loadId) updateControls();
   renderSongs();
+}
+
+/** Puts the tracks in the engine and on screen, each song at its place on the timeline. */
+function place() {
+  const decks = song.pair ? pairPanel.decks : undefined;
+  const deckOf = song.tracks.map(t => t.deck ?? 0);
+  const buffers = decks ? stems.map((buffer, i) => delayed(buffer, decks[deckOf[i]])) : stems;
+  if (decks) song.sections = partSections(song, decks);
+  engine.load(buffers, deckOf, decks);
+  lanes.load(buffers, engine.duration, deckOf.map(d => decks?.[d].rate));
+}
+
+/** Follows a change of the start or the match of a song. What was changed on a track moves along with its song. */
+async function arrange() {
+  if (!mix) return;
+  const from = pairPanel.savedDecks;
+  const move = list => moveSections(list, song.tracks, from, pairPanel.decks);
+  place();
+  // The undo steps have the old times, so they start again.
+  for (const key of Object.keys(versions)) {
+    versions[key] = new MixHistory({ ...versions[key].mix, sections: move(versions[key].mix.sections) });
+  }
+  named = move(named);
+  pairPanel.keep();
+  setLoop(null, false);
+  showGrid();
+  showMix();
+  save();
+  saveNamed();
+  await setTempo(engine.tempo.speed, engine.tempo.pitch);
+}
+
+function showGrid() {
+  bars = pairPanel.grid(engine.duration);
+  lanes.setMix(score, named, bars);
+}
+
+/** A pair starts with the controls that each song was left with. */
+async function startingMix({ parts }) {
+  const own = await Promise.all(parts.map(p => mixes.get(p.id)));
+  return {
+    strips: Object.fromEntries(own.flatMap((saved, deck) =>
+      Object.entries(saved?.strips ?? {}).map(([name, strip]) => [trackName(deck, name), strip]))),
+  };
 }
 
 // Stored and shared mixes name their tracks, so they survive changes to the track order.
@@ -282,6 +345,7 @@ async function setTempo(speed, pitch) {
     if (ui.status.textContent === TEMPO_ERROR) say(); // another try worked
   } catch (error) {
     console.error(error);
+    engine.decks = engine.decks.map(() => ({ rate: 1, pitch: 0 })); // a match needs the effect too
     await setTempo(1, 0);
     say(TEMPO_ERROR);
   }
@@ -442,25 +506,26 @@ function clearLink() {
 function updateControls() {
   const ready = Boolean(mix);
   ui.export.disabled = !ready || exporting;
-  ui.share.disabled = !ready || Boolean(song.local);
-  ui.share.title = song?.local
-    ? 'Songs added on this device cannot be shared by link' : 'Copy a link to this song with your mix and all sections';
+  ui.share.disabled = !ready || Boolean(song.local || song.pair);
+  ui.share.title = song?.local || song?.pair
+    ? 'Songs added on this device, and two songs together, cannot be shared by link' : 'Copy a link to this song with your mix and all sections';
   for (const el of [ui.play, ui.stop, ui.loop, ui.speed, ui.pitch, ui.reset]) el.disabled = !ready;
   ui.remove.hidden = !song?.local;
   updateVersions();
-  renderCredit(song?.credit);
+  renderCredit(song);
 }
 
 /** Creative Commons licenses require visible credit, so show it with the song. */
-function renderCredit(credit) {
-  ui.credit.hidden = !credit;
-  if (!credit) return;
+function renderCredit(song) {
+  const credited = (song?.parts ?? [song]).filter(s => s?.credit);
+  ui.credit.hidden = !credited.length;
   const link = (textContent, href, title) =>
     Object.assign(document.createElement('a'), { textContent, href, title, target: '_blank', rel: 'noopener' });
-  ui.credit.replaceChildren(
-    link(`“${song.title}”`, credit.url, 'Open the web page of this song'), ` by ${credit.artist}, licensed under `,
+  ui.credit.replaceChildren(...credited.flatMap(({ title, credit }, i) => [
+    ...i ? ['. '] : [],
+    link(`“${title}”`, credit.url, 'Open the web page of this song'), ` by ${credit.artist}, licensed under `,
     link(credit.license, credit.licenseUrl, 'Read what the license of this song allows'),
-  );
+  ]));
 }
 
 const meterLevel = peak => Math.max(FLOOR_DB, 20 * Math.log10(peak || 1e-6));
@@ -490,6 +555,16 @@ async function main() {
     },
     buffers: () => engine.channels.map(c => c.buffer),
     playhead: () => engine.position,
+  });
+  pairPanel = new PairPanel({
+    second(id) {
+      const first = song.parts?.[0] ?? song;
+      const other = library.find(s => s.id === id);
+      selectSong(other ? makePair(first, other) : first);
+    },
+    arrange,
+    grid: showGrid,
+    buffers: deck => stems.filter((_, i) => (song.tracks[i].deck ?? 0) === deck),
   });
   ui.play.addEventListener('click', togglePlay);
   ui.stop.addEventListener('click', () => engine.stop());
@@ -539,6 +614,7 @@ async function main() {
     match.open(null);
     bars = [];
     matches.remove(id);
+    pairPanel.list(library, null);
     closedLanes.remove(id);
     await Promise.all([localSongs.remove(id), mixes.remove(id), ownSections.remove(id)]);
     updateControls();

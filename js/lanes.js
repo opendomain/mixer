@@ -78,8 +78,8 @@ export class Lanes {
     this.#start = this.#heldUntil = 0;
   }
 
-  load(buffers, duration) {
-    this.#powers = buffers.map(buffer => powerOf(buffer, duration));
+  load(buffers, duration, rates = []) {
+    this.#powers = buffers.map((buffer, i) => powerOf(buffer, duration, rates[i]));
     this.#lanes.slice(1).forEach((lane, i) => lane.wave.setStems([this.#powers[i]], () => [1]));
   }
 
@@ -167,6 +167,7 @@ export class Lanes {
     const isMix = track === undefined;
     if (isMix) for (const part of el.querySelectorAll('.track-only')) part.remove();
     el.classList.add(isMix ? 'mix' : 'track');
+    if (this.#song.tracks.find(t => t.name === track)?.deck === 1) el.classList.add('second');
     const lane = {
       track, el, buttons: [],
       strip: new Strip(el, track ?? 'Master', (control, value) => this.#on.change(track, control, value)),

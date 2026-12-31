@@ -8,9 +8,9 @@ const DRAG = 4; // pixels before a click becomes a drag
 const MIN_SECTION = 0.1; // seconds
 
 /** Average signal power of one stem in each time slice of the song. */
-export function powerOf(buffer, duration) {
+export function powerOf(buffer, duration, rate = 1) { // rate: of the stem on the timeline
   const power = new Float32Array(Math.ceil(duration * SLICES));
-  const size = buffer.sampleRate / SLICES;
+  const size = buffer.sampleRate / SLICES * rate;
   const step = Math.max(1, Math.floor(size / SAMPLES_PER_SLICE));
   for (let c = 0; c < buffer.numberOfChannels; c++) {
     const samples = buffer.getChannelData(c);

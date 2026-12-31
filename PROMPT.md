@@ -93,7 +93,7 @@ Build a multitrack audio mixer that runs entirely in the browser.
   - Playback that starts after the loop runs on to the end of the song.
 - **Speed** from 50 to 150% without changing the pitch, in steps of 5, and **Pitch** of ±12 semitones without changing
   the speed. They apply when the slider is released, and a double-click resets them.
-  - Play the stems at the chosen speed, and correct the pitch with a single shifter on the whole mix.
+  - Play the stems at the chosen speed, and correct the pitch with one shifter for each song.
   - Load the shifter when it is first used, and bypass it at 100% and 0 semitones. If it cannot be loaded, say so and
     go back to normal.
   - Account for its delay in the playhead and in exports, and make the EQ frequencies follow the speed.
@@ -113,6 +113,18 @@ Build a multitrack audio mixer that runs entirely in the browser.
   never changed.
 - Optional sections of the full mix every 4, 8 or 16 bars from bar 1, and an export that starts at bar 1.
 - Keep all this on the device for each song. It is not part of the mix or of links.
+
+### Two songs together
+
+- Choose a second song to play with the open one on one timeline. All tracks of both are rows, named `1 · …` and `2 · …`,
+  and the rows of the second are marked. Everything that works on tracks works on them.
+- Set when song 2 starts relative to song 1, also before it (-3600 to 3600 s), by typing, nudging, or lining up its
+  bar 1 with a chosen bar of song 1. Put silence before the later song.
+- Match song 2 to song 1, song 1 to song 2, or neither. Each song has its own speed, pitch shifter and reverb; delay an
+  unshifted song by the latency of the shifter, so that both stay in time. The global sliders apply to both.
+- Move changes and named sections of a track with its song. Start undo again when the timing or match changes.
+- Show the named sections of both songs, optional bar sections of the unchanged song, and both credits.
+- Save the pair's mix and timing on the device, starting from the track controls of each song. No link sharing.
 
 ### Waveforms and sections
 
@@ -278,3 +290,8 @@ Short replies and housekeeping, such as deleting branches, are left out.
 > Update the mixer app with the ability to change the whole mix result of one song in the methods identified
 
 The methods were those for combining two songs in a mashup: meter, tempo, key, chords, phrasing and arrangement.
+
+**14.**
+
+> Now update mixer to allow for 2 songs to play at the same time - each with multiple tracks.
+> The overall timescale may need to be adjusted so one song starts before the other.  Update the match song ability to match from song1 to song2 or the other way around.

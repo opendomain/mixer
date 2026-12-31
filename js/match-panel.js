@@ -6,7 +6,7 @@ import { matches } from './store.js';
 const $ = selector => document.querySelector(selector);
 
 /** A valid { bpm, key, meter, downbeat } from stored settings or songs.json, which may hold anything. */
-const cleanInfo = saved => ({
+export const cleanInfo = saved => ({
   bpm: clean(saved?.bpm, undefined, [20, 400]),
   key: KEYS.includes(saved?.key) ? saved.key : undefined,
   meter: METERS.includes(saved?.meter) ? saved.meter : undefined,
@@ -14,7 +14,17 @@ const cleanInfo = saved => ({
 });
 
 /** What is known of a song: what was filled in on this device, or else what songs.json says. */
-const infoOf = song => cleanInfo(matches.get(song.id)?.song ?? song.match);
+export const infoOf = song => cleanInfo(matches.get(song.id)?.song ?? song.match);
+
+/** Adds the keys and meters to choose from. */
+export function fillChoices(root) {
+  for (const select of root.querySelectorAll('select[data-field="key"]')) {
+    select.append(...KEYS.map(k => new Option(k.endsWith('m') ? `${k.slice(0, -1)} minor` : `${k} major`, k)));
+  }
+  for (const select of root.querySelectorAll('select[data-field="meter"]')) {
+    select.append(...METERS.map(m => new Option(m, m)));
+  }
+}
 
 export class MatchPanel {
   #on;
@@ -29,12 +39,7 @@ export class MatchPanel {
   constructor(on) {
     this.#on = on;
     this.root = $('#match');
-    for (const select of this.root.querySelectorAll('select[data-field="key"]')) {
-      select.append(...KEYS.map(k => new Option(k.endsWith('m') ? `${k.slice(0, -1)} minor` : `${k} major`, k)));
-    }
-    for (const select of this.root.querySelectorAll('select[data-field="meter"]')) {
-      select.append(...METERS.map(m => new Option(m, m)));
-    }
+    fillChoices(this.root);
     this.root.addEventListener('change', e => this.#change(e.target));
     $('#match-apply').addEventListener('click', () => this.#apply());
     $('#match-off').addEventListener('click', () => this.release(true));

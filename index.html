@@ -38,6 +38,48 @@
       <button id="reset" title="Put all controls of this mix version back to their defaults, and remove its numbered sections. You can undo this">Reset mix</button>
       <button id="remove" title="Delete this song from this device, with its mixes and sections" hidden>Remove song</button>
     </header>
+    <div id="pair" hidden>
+      <label title="Play another song at the same time, to combine the two">Second song <select id="second"></select></label>
+      <details id="pair-settings" open hidden>
+        <summary>Timing and match of the two songs</summary>
+        <fieldset>
+          <legend>Timing</legend>
+          <label title="Seconds from the start of song 1 to the start of song 2. Negative: song 2 starts first">Song 2 starts <input id="offset" type="number" step="0.01" value="0"> s after song 1</label>
+          <span>
+            <button data-nudge="-1" title="Song 2 one second earlier">−1 s</button>
+            <button data-nudge="-0.05" title="Song 2 a little earlier">−0.05</button>
+            <button data-nudge="0.05" title="Song 2 a little later">+0.05</button>
+            <button data-nudge="1" title="Song 2 one second later">+1 s</button>
+          </span>
+          <label>Bar 1 of song 2 on bar <input id="entry" type="number" min="1" max="999" step="1" value="1"> of song 1</label>
+          <button id="line-up" title="Set the start of song 2 from the BPM and bar 1 of both songs">Line up</button>
+          <span id="pair-note" role="status"></span>
+        </fieldset>
+        <fieldset>
+          <legend>Match</legend>
+          <label title="Which song gets the speed and pitch of the other one">Change <select id="direction">
+            <option value="none">neither song</option>
+            <option value="2to1">song 2 to fit song 1</option>
+            <option value="1to2">song 1 to fit song 2</option>
+          </select></label>
+          <label title="Mark parts of equal length, counted as in the song that is not changed">Bar sections <select id="pair-bars">
+            <option value="0">off</option><option value="4">every 4 bars</option><option value="8">every 8 bars</option><option value="16">every 16 bars</option>
+          </select></label>
+        </fieldset>
+        <ul id="pair-report" class="report" aria-live="polite"></ul>
+        <div id="pair-songs"></div>
+      </details>
+    </div>
+    <template id="pair-song">
+      <fieldset>
+        <legend></legend>
+        <label title="Beats per minute. In 6/8 and 12/8, count 2 and 4 beats in a bar">BPM <input type="number" min="20" max="400" step="0.1" data-field="bpm"></label>
+        <label>Key <select data-field="key"><option value="">unknown</option></select></label>
+        <label>Meter <select data-field="meter"><option value="">unknown</option></select></label>
+        <label title="Where the first bar of this song starts, in seconds from its own start">Bar 1 at <input type="number" min="0" step="0.01" data-field="downbeat"> s</label>
+        <button class="detect" title="Guess the BPM, key and first beat. Check them by ear">Estimate from audio</button>
+      </fieldset>
+    </template>
     <div id="view" hidden>
       <div>
         <button id="fold-all" title="Show or hide all waveforms. The controls stay visible">Fold all</button>
@@ -75,7 +117,7 @@
         <label>Key <select data-of="target" data-field="key"><option value="">keep</option></select></label>
         <label>Meter <select data-of="target" data-field="meter"><option value="">unknown</option></select></label>
       </fieldset>
-      <ul id="match-report" aria-live="polite"></ul>
+      <ul id="match-report" class="report" aria-live="polite"></ul>
       <p>
         <button id="match-apply" title="Change the speed and pitch of the whole mix to fit. It is remembered for this song">Apply match</button>
         <button id="match-off" title="Go back to the normal speed and pitch">Turn off</button>

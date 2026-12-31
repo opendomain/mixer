@@ -87,7 +87,7 @@ seconds, and with the name of a `track` if they belong to one:
 They apply to exports, but are not part of the saved mix or of links, and go back to normal when you open a song,
 unless the song has a match that is on.
 
-The stems play at the chosen speed, and a single pitch shifter on the whole mix corrects the key.
+The stems play at the chosen speed, and a pitch shifter for each song corrects the key.
 It is loaded when first used, and bypassed at 100% and 0 semitones.
 
 ## Match to another song
@@ -104,6 +104,22 @@ Open **Match to another song** to make a whole song fit a second one, for exampl
 
 The meter and the chords stay as recorded: the panel warns when the meters do not fit, and looping the parts is the way
 to compare the chords. These settings are not part of the saved mix or of links.
+
+## Two songs together
+
+Choose a **Second song** to play it at the same time as the one that is open. Every track of both has its own row, marked
+`1 ·` or `2 ·`, with all the usual controls.
+
+- **Timing:** set when song 2 starts, in seconds after song 1. A negative number makes it start first. **Line up** puts
+  bar 1 of song 2 on the bar of song 1 that you choose, from the BPM, meter and bar 1 of the songs.
+- **Match:** change song 2 to fit song 1, song 1 to fit song 2, or neither. Only that song gets another speed and pitch.
+  The Speed and Pitch sliders still change both together.
+- Changes and named sections on a track move along with their song. Changes on the full mix stay where they are.
+  Moving a song or changing the match starts the undo steps again.
+
+The pair has its own mix, saved on your device; at first it has the track controls that each song was left with. It
+cannot be shared by link. Both songs are held in memory, so two long multitracks may be too much for a phone.
+Choose **none** to go back to one song.
 
 ## Effects
 
@@ -161,6 +177,8 @@ The stems in `audio/a-spatial-voyage-from-a-to-b/` are the original files, renam
 | js/engine.js | Web Audio graph and transport |
 | js/match.js | Tempo, key and bar sums, and estimates from the audio |
 | js/match-panel.js | The panel that matches a song to another |
+| js/pair.js | Two songs on one timeline |
+| js/pair-panel.js | The panel for a second song |
 | js/meter-worklet.js | AudioWorklet peak meter |
 | js/lanes.js | The rows of the full mix and the tracks: waveforms, scrolling and sections |
 | js/strip.js | The controls in a row |
